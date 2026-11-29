@@ -1,6 +1,8 @@
 #include "glScene.hpp"
 
 #include "Grid.hpp"
+#include <GL/gl.h>
+#include <qopenglext.h>
 
 constexpr const char *VERTEX_SHADER_FILE = "./shaders/viewport.vert";
 constexpr const char *FRAGMENT_SHADER_FILE = "./shaders/ray_traversal.frag";
@@ -68,10 +70,18 @@ void GLScene::initializeGL() {
     f->glActiveTexture(GL_TEXTURE0);
     f->glGenTextures(1, &m_grid_texture);
     f->glBindTexture(GL_TEXTURE_3D, m_grid_texture);
-    f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    
     f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+
+    // need mirrored repeat so GL_LINEAR don't sample other sides
+    f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT);
+    f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
+    f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_MIRRORED_REPEAT);
+    
+    f->glTexParameterf(GL_TEXTURE_3D, GL_TEXTURE_MIN_LOD, 0.f);
+    f->glTexParameterf(GL_TEXTURE_3D, GL_TEXTURE_MAX_LOD, 0.f);
+
     resizeGrid(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
 
     m_program->release();
@@ -93,6 +103,7 @@ void GLScene::paintGL() {
 
     // Display
     f->glUniform1ui(m_program->uniformLocation("n_samples"), m_samples);
+    f->glUniform1ui(m_program->uniformLocation("display_type"), static_cast<uint>(m_display_type));
     m_program->setUniformValue("scattering_coefs", m_scattering_coefs);
     m_program->setUniformValue("sun_pos", m_sun_pos);
 
@@ -208,6 +219,11 @@ void GLScene::setSamples(int v) {
     emit samplesChanged(m_samples);
     update();
 }
+void GLScene::setDisplayType(DisplayType _type) {
+    m_display_type = _type;
+    emit displayTypeChanged(m_display_type);
+    update();
+}
 void GLScene::setSunPos(const QVector3D &_sun_pos) {
     m_sun_pos = _sun_pos;
     emit sunPosChanged(_sun_pos);
@@ -300,10 +316,13 @@ void GLScene::setCamElasticity(float _elasticity) {
 }
 void GLScene::resizeGrid(uint x, uint y, uint z) {
     m_grid = FluidGrid({x, y, z});
-    m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = static_cast<float>(rand()) / RAND_MAX; });
     m_grid_updated = true;
-    // m_grid.forEachCell([x,y,z](size_t, const glm::uvec3 &_pos, float &_density) {
-    //     float base_density = static_cast<float>((_pos.y * z + _pos.z) * _pos.z + _pos.x) / (x * y * z);
+    // m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = 0.f; });
+    // m_grid.forEachCell([](size_t, const glm::uvec3 &_pos, float &_density) { _density = _pos.x == 0 || _pos.y == 0 || _pos.z == 0; });
+    m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = static_cast<float>(rand()) / RAND_MAX; });
+    // m_grid.forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) { _density = static_cast<float>(_pos.y) / (y+1); });
+    // m_grid.forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) {
+    //     float base_density = static_cast<float>(_pos.y+1) / y;
     //     float random_factor = static_cast<float>(rand()) / RAND_MAX;
     //     _density = std::clamp(base_density + 0.25f * (random_factor - 0.5f), 0.f, 1.f);
     //  });

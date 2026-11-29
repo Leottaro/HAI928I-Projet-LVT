@@ -53,29 +53,20 @@ void MainWindow::buildRenderMenu() {
     samples_action->setDefaultWidget(samples_widget);
     render_menu->addAction(samples_action);
 
-    render_menu->addSection(tr("&Sun Pos"));
+    render_menu->addSection(tr("&Type"));
 
-    QWidget* sun_pos_widget = new QWidget(render_menu);
-    QHBoxLayout* sun_pos_layout = new QHBoxLayout(sun_pos_widget);
-    std::array<QDoubleSpinBox*, 3> sun_pos_axis{};
-    for (uint8_t axis = 0; axis < 3; axis++) {
-        sun_pos_axis[axis] = new QDoubleSpinBox(sun_pos_widget);
-        sun_pos_axis[axis]->setRange(-std::numeric_limits<double>::max(), std::numeric_limits<double>::max());
-        sun_pos_axis[axis]->setSingleStep(1.e-1);
-        sun_pos_axis[axis]->setValue(m_scene->getSunPos()[axis]);
-        connect(sun_pos_axis[axis], QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this, axis](double v) { m_scene->setSunPosAxis(axis, v); });
-        sun_pos_layout->addWidget(sun_pos_axis[axis]);
+    QActionGroup* type_group = new QActionGroup(render_menu);
+    type_group->setExclusive(true);
+    std::array<QAction*, NB_DISPLAY_TYPE> type_actions{};
+    for (uint i = 0; i < NB_DISPLAY_TYPE; i++) {
+        type_actions[i] = new QAction(type_group);
+        type_actions[i]->setCheckable(true);
+        type_actions[i]->setChecked(static_cast<uint>(m_scene->getDisplayType()) == i);
+        type_group->addAction(type_actions[i]);
+        connect(type_actions[i], &QAction::triggered, this, [this, i]() { m_scene->setDisplayType(static_cast<DisplayType>(i)); });
+        type_actions[i]->setText(tr(DISPLAY_TYPES_STR[i]));
     }
-    connect(m_scene, &GLScene::sunPosChanged, this, [sun_pos_axis](const QVector3D& new_sun_pos) {
-        for (uint8_t axis = 0; axis < 3; axis++) {
-            sun_pos_axis[axis]->blockSignals(true);
-            sun_pos_axis[axis]->setValue(new_sun_pos[axis]);
-            sun_pos_axis[axis]->blockSignals(false);
-        }
-    });
-    auto* sun_pos_action = new QWidgetAction(render_menu);
-    sun_pos_action->setDefaultWidget(sun_pos_widget);
-    render_menu->addAction(sun_pos_action);
+    render_menu->addActions(type_group->actions());
 
     render_menu->addSection(tr("&Fluid Scattering Coefs"));
 
@@ -100,6 +91,30 @@ void MainWindow::buildRenderMenu() {
     auto* scattering_action = new QWidgetAction(render_menu);
     scattering_action->setDefaultWidget(scattering_widget);
     render_menu->addAction(scattering_action);
+
+    render_menu->addSection(tr("&Sun Pos"));
+
+    QWidget* sun_pos_widget = new QWidget(render_menu);
+    QHBoxLayout* sun_pos_layout = new QHBoxLayout(sun_pos_widget);
+    std::array<QDoubleSpinBox*, 3> sun_pos_axis{};
+    for (uint8_t axis = 0; axis < 3; axis++) {
+        sun_pos_axis[axis] = new QDoubleSpinBox(sun_pos_widget);
+        sun_pos_axis[axis]->setRange(-std::numeric_limits<double>::max(), std::numeric_limits<double>::max());
+        sun_pos_axis[axis]->setSingleStep(1.e-1);
+        sun_pos_axis[axis]->setValue(m_scene->getSunPos()[axis]);
+        connect(sun_pos_axis[axis], QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this, axis](double v) { m_scene->setSunPosAxis(axis, v); });
+        sun_pos_layout->addWidget(sun_pos_axis[axis]);
+    }
+    connect(m_scene, &GLScene::sunPosChanged, this, [sun_pos_axis](const QVector3D& new_sun_pos) {
+        for (uint8_t axis = 0; axis < 3; axis++) {
+            sun_pos_axis[axis]->blockSignals(true);
+            sun_pos_axis[axis]->setValue(new_sun_pos[axis]);
+            sun_pos_axis[axis]->blockSignals(false);
+        }
+    });
+    auto* sun_pos_action = new QWidgetAction(render_menu);
+    sun_pos_action->setDefaultWidget(sun_pos_widget);
+    render_menu->addAction(sun_pos_action);
 }
 
 void MainWindow::buildCameraMenu() {

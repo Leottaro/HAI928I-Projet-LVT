@@ -20,6 +20,10 @@
 #include <QWheelEvent>
 #include <QWidget>
 
+enum class DisplayType: uint { AIP, MIP, Volumetric, __COUNT };
+inline static constexpr uint NB_DISPLAY_TYPE{static_cast<uint>(DisplayType::__COUNT)};
+inline static constexpr std::array<const char*, NB_DISPLAY_TYPE> DISPLAY_TYPES_STR{"AIP", "MIP", "Volumetric"};
+
 class GLScene : public QOpenGLWidget,
                 protected QOpenGLExtraFunctions {
     Q_OBJECT
@@ -40,8 +44,9 @@ private:
     QOpenGLVertexArrayObject m_vao;
 
     uint m_samples{1u};
-    QVector3D m_sun_pos{0., 1.2, 0.};
+    DisplayType m_display_type{DisplayType::Volumetric};
     QVector3D m_scattering_coefs{10., 8., 3.};
+    QVector3D m_sun_pos{0., 1.2, 0.};
 
     Camera m_camera;
     FluidGrid m_grid{
@@ -57,7 +62,8 @@ public:
     QSize minimumSizeHint() const override;
     QSize sizeHint() const override;
 
-    int getSamples() { return m_samples; }
+    uint getSamples() { return m_samples; }
+    DisplayType getDisplayType() { return m_display_type; }
     const QVector3D& getSunPos() const { return m_sun_pos; }
     const QVector3D& getScatteringCoefs() const { return m_scattering_coefs; }
 
@@ -90,10 +96,11 @@ public slots:
     bool recompileShaders();
 
     void setSamples(int _samples);
-    void setSunPos(const QVector3D& _sun_pos);
-    void setSunPosAxis(uint8_t axis, double v);
+    void setDisplayType(DisplayType _type);
     void setScatteringCoefs(const QVector3D& _scattering_coefs);
     void setScatteringCoefsAxis(uint8_t axis, double v);
+    void setSunPos(const QVector3D& _sun_pos);
+    void setSunPosAxis(uint8_t axis, double v);
 
     void setCamType(Camera::ControlType _type);
     void cycleCamType();
@@ -112,8 +119,9 @@ public slots:
 
 signals:
     void samplesChanged(int _samples);
-    void sunPosChanged(const QVector3D& _sun_pos);
+    void displayTypeChanged(DisplayType _type);
     void scatteringCoefsChanged(const QVector3D& _scattering_coefs);
+    void sunPosChanged(const QVector3D& _sun_pos);
 
     void camTypeChanged(Camera::ControlType _type);
     void camPosChanged(const QVector3D& _cam_pos);

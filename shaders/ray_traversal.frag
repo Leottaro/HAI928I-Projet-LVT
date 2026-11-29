@@ -16,7 +16,10 @@ uniform vec3 grid_cell_dims;
 vec3 grid_max = grid_pos + grid_size * grid_cell_dims;
 
 uniform uint n_samples;
+uniform uint display_type; // 0 = AIP, 1 = MIP, 2 = Volumetric
 uniform vec3 scattering_coefs;
+
+// TODO: multiple lights, each got a color
 uniform vec3 sun_pos;
 
 in vec2 f_uv;
@@ -158,17 +161,12 @@ bool stepRayTraversal(inout VoxelTraversalData traversal) {
 // ================================================================================================
 // ==================================== RAY Traversal FUNCTIONS ===================================
 // ================================================================================================
-
-struct RayData {
-    float total_density;
-    vec3 total_light;
-};
-
-float sampleDensity(vec3 p) {
-    return texture(grid_cell_densities, (p - grid_pos) / (grid_cell_dims * vec3(grid_size))).r;
+float sampleDensityGridRelative(vec3 p) {
+    return texture(grid_cell_densities, p / vec3(grid_size)).r;
 }
-
-// Sun optical depth, same trapezoid as the view ray, so both rays see the same continuous field
+float sampleDensity(vec3 p) {
+    return sampleDensityGridRelative((p - grid_pos) / grid_cell_dims).r;
+}
 float gridDensityToSun(vec3 p) {
     VoxelTraversalData traversal;
     if (!initRayTraversal(p, normalize(sun_pos - p), traversal))
@@ -187,13 +185,39 @@ float gridDensityToSun(vec3 p) {
     return total_density;
 }
 
-bool rayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTraversalData traversal, out RayData ray_data) {
-    ray_data.total_density = 0.;
-    ray_data.total_light = vec3(0.);
+bool AIPRayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTraversalData traversal, inout vec3 total_light) {
+    float density_sum = 0.;
+    uint nb_cells = 0u;
+    if (!initRayTraversal(_ray_origin, normalize(_ray_direction), traversal))
+        return false;
+
+    do {
+        density_sum += sampleDensityGridRelative(traversal.current_cell_pos);
+        nb_cells++;
+    } while (stepRayTraversal(traversal));
+
+    total_light = vec3(density_sum / float(nb_cells));
+    return true;
+}
+bool MIPRayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTraversalData traversal, inout vec3 total_light) {
+    float max_density = 0.;
+    if (!initRayTraversal(_ray_origin, normalize(_ray_direction), traversal))
+        return false;
+    
+    do {
+        max_density = max(max_density, sampleDensityGridRelative(traversal.current_cell_pos));
+    } while (stepRayTraversal(traversal));
+
+    total_light = vec3(max_density);
+    return true;
+}
+bool volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTraversalData traversal, inout vec3 total_light) {
+    float total_density = 0.;
     if (!initRayTraversal(_ray_origin, normalize(_ray_direction), traversal))
         return false;
 
     // TODO: reflection, refraction, etc...
+    // TODO: optimize le truc parce que là bon
     
     // la vie de ma mère je suis trop smart
     // merci cem yuskel : https://www.youtube.com/watch?v=y4KdxaMC69w&t=3541s
@@ -209,14 +233,15 @@ bool rayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTraversalData 
         float view_ray_density_out = sampleDensity(p_out);
         float sun_ray_density_out = gridDensityToSun(p_out);
 
+        // On suppose la densité in -> out linéaire. Dans ce cas, ∫_ti^to density dt = dt*ti + dt*0.5*(to-ti) = dt*0.5*(i+o)
         float step_density = 0.5 * step_len * (view_ray_density_in + view_ray_density_out);
         
-        vec3 transmittance_view_in = exp(-scattering_coefs * ray_data.total_density);
+        vec3 transmittance_view_in = exp(-scattering_coefs * total_density);
         vec3 transmittance_seg = exp(-scattering_coefs * step_density);
         vec3 transmittance_sun = 0.5 * (exp(-scattering_coefs * sun_ray_density_in) + exp(-scattering_coefs * sun_ray_density_out));
         
-        ray_data.total_light += transmittance_view_in * (1. - transmittance_seg) * transmittance_sun;
-        ray_data.total_density += step_density;
+        total_light += transmittance_view_in * (1. - transmittance_seg) * transmittance_sun;
+        total_density += step_density;
 
         p_in = p_out;
         view_ray_density_in = view_ray_density_out;
@@ -235,9 +260,24 @@ void main() {
         vec3 ray_direction = normalize(applyTransformation(vec3(xy, near_plane), 1., viewproj_inverse) - cam_pos);
 
         VoxelTraversalData traversal;
-        RayData ray_data;
-        if (rayTraversal(cam_pos, ray_direction, traversal, ray_data))
-            out_color.xyz += ray_data.total_light;
+        vec3 total_light = vec3(0.);
+        switch (display_type) {
+            case 0: // AIP
+                if (AIPRayTraversal(cam_pos, ray_direction, traversal, total_light))
+                    out_color.xyz += total_light;
+                break;
+            case 1: // MIP
+                if (MIPRayTraversal(cam_pos, ray_direction, traversal, total_light))
+                    out_color.xyz += total_light;
+                break;
+            case 2: // Volumetric
+                if (volumetricRayTraversal(cam_pos, ray_direction, traversal, total_light))
+                    out_color.xyz += total_light;
+                break;
+            default: // undefined
+                out_color.xyz += vec3(1., 0., 0.);
+                break;
+        }
     }
     out_color.xyz /= float(n_samples);
 }
