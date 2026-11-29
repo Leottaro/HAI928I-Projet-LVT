@@ -41,11 +41,11 @@ private:
 
     uint m_samples{1u};
     QVector3D m_sun_pos{0., 1.2, 0.};
-    QVector3D m_scattering_coefs{0.16, 0.08, 0.04};
+    QVector3D m_scattering_coefs{10., 8., 3.};
 
     Camera m_camera;
     FluidGrid m_grid{
-        {32, 32, 32}
+        {64, 64, 64}
     };
     GLuint m_grid_texture{0};
     bool m_grid_updated{true};

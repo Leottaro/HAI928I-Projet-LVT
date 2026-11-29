@@ -45,8 +45,8 @@ void GLScene::updateObjects() {
     if (m_pressed_keys.contains(Qt::Key::Key_R)) {
         recompileShaders();
     }
-    m_grid.update(delta_time);
-    m_grid_updated = true;
+    // m_grid.update(delta_time);
+    // m_grid_updated = true;
 
     update();
 }
@@ -59,7 +59,6 @@ void GLScene::initializeGL() {
     f->initializeOpenGLFunctions();
     f->glClearColor(0, 0, 0, 1);
 
-    // A core profile refuses to draw without a VAO bound, even when the vertices come from gl_VertexID.
     m_vao.create();
 
     if (!recompileShaders())
@@ -71,8 +70,8 @@ void GLScene::initializeGL() {
     f->glBindTexture(GL_TEXTURE_3D, m_grid_texture);
     f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
     f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     resizeGrid(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
 
     m_program->release();
@@ -301,9 +300,9 @@ void GLScene::setCamElasticity(float _elasticity) {
 }
 void GLScene::resizeGrid(uint x, uint y, uint z) {
     m_grid = FluidGrid({x, y, z});
-    m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = 1.f; });
+    m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = static_cast<float>(rand()) / RAND_MAX; });
     m_grid_updated = true;
-    // m_grid.forEachCell([x,y,z](size_t, const glm::uvec3 &_pos, float &_density) { 
+    // m_grid.forEachCell([x,y,z](size_t, const glm::uvec3 &_pos, float &_density) {
     //     float base_density = static_cast<float>((_pos.y * z + _pos.z) * _pos.z + _pos.x) / (x * y * z);
     //     float random_factor = static_cast<float>(rand()) / RAND_MAX;
     //     _density = std::clamp(base_density + 0.25f * (random_factor - 0.5f), 0.f, 1.f);

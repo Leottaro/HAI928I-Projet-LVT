@@ -235,12 +235,19 @@ void MainWindow::buildGridMenu() {
     size_coords_action->setDefaultWidget(size_coords_widget);
     grid_menu->addAction(size_coords_action);
 
-    QWidget* validate_size_widget = new QWidget(grid_menu);
-    QFormLayout* validate_size_layout = new QFormLayout(validate_size_widget);
-    QPushButton* validate_size_button = new QPushButton("Resize Grid");
-    connect(validate_size_button, &QPushButton::pressed, this, [this, size_axis]() { this->m_scene->resizeGrid(size_axis[0]->value(), size_axis[1]->value(), size_axis[2]->value()); });
-    validate_size_layout->addRow(tr("&Resize Grid:"), validate_size_button);
-    auto* validate_size_action = new QWidgetAction(grid_menu);
-    validate_size_action->setDefaultWidget(validate_size_widget);
-    grid_menu->addAction(validate_size_action);
+    
+    // TODO: toggle interpolate densities: texture GL_NEAREST <-> GL_LINEAR
+    
+    // TODO: toggle update loop
+
+    // TODO: viscosity, color, etc...
+
+    QWidget* reset_grid_widget = new QWidget(grid_menu);
+    QFormLayout* reset_grid_layout = new QFormLayout(reset_grid_widget);
+    QPushButton* reset_grid_button = new QPushButton("Reset Grid");
+    connect(reset_grid_button, &QPushButton::pressed, this, [this, size_axis]() { this->m_scene->resizeGrid(size_axis[0]->value(), size_axis[1]->value(), size_axis[2]->value()); });
+    reset_grid_layout->addRow(tr("&Reset Grid:"), reset_grid_button);
+    auto* reset_grid_action = new QWidgetAction(grid_menu);
+    reset_grid_action->setDefaultWidget(reset_grid_widget);
+    grid_menu->addAction(reset_grid_action);
 }

@@ -13,6 +13,7 @@ uniform sampler3D grid_cell_densities;
 uniform uvec3 grid_size;
 uniform vec3 grid_pos;
 uniform vec3 grid_cell_dims;
+vec3 grid_max = grid_pos + grid_size * grid_cell_dims;
 
 uniform uint n_samples;
 uniform vec3 scattering_coefs;
@@ -59,8 +60,6 @@ float random( vec2  v ) { return floatConstruct(hash(floatBitsToUint(v))); }
 float random( vec3  v ) { return floatConstruct(hash(floatBitsToUint(v))); }
 float random( vec4  v ) { return floatConstruct(hash(floatBitsToUint(v))); }
 
-
-
 vec2 screenToCamSpace(vec2 screen_coords) {
     return vec2((screen_coords.x - 0.5) * 2., (0.5 - screen_coords.y) * 2.);
 }
@@ -86,83 +85,74 @@ struct VoxelTraversalData {
     uvec3 step;
 
     vec3 origin, dir, inv_dir, sgn_dir;
-    uint stepped_axis;
     float t_in, t_out;
+    uint axis_in, axis_out;
 };
 uint getStepAxis(in vec3 t_max) {
-    return t_max.x < t_max.y && t_max.x < t_max.z  ? 0u
-         : t_max.x >= t_max.y && t_max.y < t_max.z ? 1u
-                                                   : 2u;
+    return t_max.x < t_max.y && t_max.x < t_max.z ? 0u : t_max.x >= t_max.y && t_max.y < t_max.z ? 1u : 2u;
 }
-bool stepRayTraversal(inout VoxelTraversalData traversal) {
-    traversal.stepped_axis = getStepAxis(traversal.t_max);
-
-    traversal.t_in = traversal.t_out;
-    traversal.t_out = traversal.t_max[traversal.stepped_axis];
-
-    traversal.current_cell_pos[traversal.stepped_axis] += traversal.step[traversal.stepped_axis];
-    traversal.t_max[traversal.stepped_axis] += traversal.t_delta[traversal.stepped_axis];
-    
-
-    // vec3 mask = vec3(0);
-    // mask[traversal.stepped_axis] = 1;
-    
-    // normal
-    // vec3 normal = -mask * traversal.sgn_dir;
-    
-    // depth
-    // float depth = (t_start + t_inside) * length(traversal.dir);
-    
-    // uv
-    // vec3 hit = traversal.origin + traversal.dir * t_inside;
-    // vec3 local_hit = hit - traversal.current_cell_pos;
-    // vec2 uv;
-    // if (traversal.stepped_axis == 0) {
-    //     uv = local_hit.yz;
-    // } else if (traversal.stepped_axis == 1) {
-    //     uv = local_hit.xz;
-    // } else {
-    //     uv = local_hit.xy;
-    // }
-
-    return !any(greaterThanEqual(traversal.current_cell_pos, grid_size));
-}
-bool initRayTraversal(vec3 _ray_origin, vec3 _ray_dir, out VoxelTraversalData traversal) {
-    traversal.origin = _ray_origin;
-    traversal.dir = _ray_dir;
-    traversal.inv_dir = clamp(1. / _ray_dir, vec3(-FLT_MAX), vec3(FLT_MAX));
-    traversal.sgn_dir = sign(traversal.inv_dir);
-
-    // Grid AABB intersection
-    const vec3 grid_max = (grid_pos+grid_size*grid_cell_dims);
-    vec3 t1 = (grid_pos - _ray_origin) * traversal.inv_dir;
-    vec3 t2 = (grid_max - _ray_origin) * traversal.inv_dir;
+bool intersectAABB(vec3 _aabb_min, vec3 _aabb_max, vec3 _ray_origin, vec3 _inv_dir, out float t_enter, out float t_exit, out uint axis_enter, out uint axis_exit) {
+    vec3 t1 = (_aabb_min - _ray_origin) * _inv_dir;
+    vec3 t2 = (_aabb_max - _ray_origin) * _inv_dir;
 
     vec3 t_mins = min(t1, t2);
     vec3 t_maxs = max(t1, t2);
 
-    float t_enter = max(max(t_mins.x, t_mins.y), t_mins.z);
-    float t_exit = min(min(t_maxs.x, t_maxs.y), t_maxs.z);
-    if (t_enter > t_exit) 
+    t_enter = t_mins[0];
+    t_exit = t_maxs[0];
+    axis_enter = axis_exit = 0;
+    for (uint axis = 1; axis < 3; axis++) {
+        if (t_mins[axis] > t_enter) {
+            t_enter = t_mins[axis];
+            axis_enter = axis;
+        }
+        if (t_maxs[axis] < t_exit) {
+            t_exit = t_maxs[axis];
+            axis_exit = axis;
+        }
+    }
+    return t_enter < t_exit && t_exit > 0.;
+}
+bool initRayTraversal(vec3 _ray_origin, vec3 _ray_dir, out VoxelTraversalData traversal) {
+    traversal.origin = _ray_origin;
+    traversal.dir = _ray_dir;
+    traversal.inv_dir = clamp(1. / traversal.dir, vec3(-FLT_MAX), vec3(FLT_MAX));
+    traversal.sgn_dir = sign(traversal.inv_dir);
+
+    // Grid AABB intersection
+    float t_enter, t_exit;
+    uint axis_enter, axis_exit;
+    if (!intersectAABB(grid_pos, grid_pos + grid_size * grid_cell_dims, traversal.origin, traversal.inv_dir, t_enter, t_exit, axis_enter, axis_exit))
         return false;
-    
-    traversal.stepped_axis = t_enter < 0. ? 3 : uint(dot(vec3(0, 1, 2), vec3(equal(t_mins, vec3(t_enter)))));
     t_enter = max(t_enter, 0);
 
     // ray traversal initialisation
-    vec3 enter_pos = _ray_origin + _ray_dir * t_enter;
-    vec3 enter_pos_grid_ref = (enter_pos - grid_pos) / grid_cell_dims;
+    traversal.origin += traversal.dir * t_enter;
+    vec3 enter_pos_grid_ref = (traversal.origin - grid_pos) / grid_cell_dims;
     traversal.current_cell_pos = uvec3(clamp(floor(enter_pos_grid_ref), vec3(0), vec3(grid_size - 1)));
-    traversal.t_max = (traversal.current_cell_pos + 0.5 * (1 + traversal.sgn_dir) - enter_pos_grid_ref) * traversal.inv_dir;
 
+    vec3 next_boundary = vec3(traversal.current_cell_pos) + 0.5 * (1. + traversal.sgn_dir);
+    traversal.t_max = (next_boundary - enter_pos_grid_ref) * grid_cell_dims * traversal.inv_dir;
+    traversal.t_delta = grid_cell_dims * traversal.inv_dir * traversal.sgn_dir;
     traversal.step = uvec3(ivec3(traversal.sgn_dir));
-    traversal.t_delta = traversal.inv_dir * traversal.sgn_dir;
-    
-    traversal.stepped_axis = getStepAxis(traversal.t_max);
+
+    traversal.axis_in = axis_enter;
+    traversal.axis_out = getStepAxis(traversal.t_max);
     traversal.t_in = 0.;
-    traversal.t_out = traversal.t_max[traversal.stepped_axis];
+    traversal.t_out = traversal.t_max[traversal.axis_out];
 
     return true;
+}
+bool stepRayTraversal(inout VoxelTraversalData traversal) {
+    traversal.current_cell_pos[traversal.axis_out] += traversal.step[traversal.axis_out];
+    traversal.t_max[traversal.axis_out] += traversal.t_delta[traversal.axis_out];
+
+    traversal.axis_in = traversal.axis_out;
+    traversal.axis_out = getStepAxis(traversal.t_max);
+    traversal.t_in = traversal.t_out;
+    traversal.t_out = traversal.t_max[traversal.axis_out];
+
+    return !any(greaterThanEqual(traversal.current_cell_pos, grid_size));
 }
 
 // ================================================================================================
@@ -173,54 +163,64 @@ struct RayData {
     float total_density;
     vec3 total_light;
 };
-uint cellPosToIndexZorder(uvec3 _pos) {
-    uvec3 buff = _pos;
-    for (uint dim = 0; dim < 3; dim++) {
-        buff[dim] = (buff[dim] | (buff[dim] << 16)) & uint(0xFF0000FF);
-        buff[dim] = (buff[dim] | (buff[dim] << 8)) & uint(0x0F00F00F);
-        buff[dim] = (buff[dim] | (buff[dim] << 4)) & uint(0xC30C30C3);
-        buff[dim] = (buff[dim] | (buff[dim] << 2)) & uint(0x49249249);
-    }
 
-    uint res = 0;
-    for (uint dim = 0; dim < 3; dim++)
-        res |= (buff[dim] << dim);
-    return res;
+float sampleDensity(vec3 p) {
+    return texture(grid_cell_densities, (p - grid_pos) / (grid_cell_dims * vec3(grid_size))).r;
 }
 
-float rayDensityTraversal(vec3 _ray_origin, vec3 _ray_direction) {
-    float density = 0.;
+// Sun optical depth, same trapezoid as the view ray, so both rays see the same continuous field
+float gridDensityToSun(vec3 p) {
     VoxelTraversalData traversal;
-    if (!initRayTraversal(_ray_origin, _ray_direction, traversal))
-        return density;
+    if (!initRayTraversal(p, normalize(sun_pos - p), traversal))
+        return 0.;
+
+    float total_density = 0.;
+    vec3 p_in = traversal.origin + traversal.t_in * traversal.dir;
+    float view_ray_density_in = sampleDensity(traversal.origin + p_in * traversal.dir);
     do {
-        float density_along_step = texture(grid_cell_densities, vec3(traversal.current_cell_pos) / vec3(grid_size)).r * (traversal.t_out - traversal.t_in);
-        density += density_along_step;
+        float step_len = traversal.t_out - traversal.t_in;
+        vec3 p_out = traversal.origin + traversal.t_out * traversal.dir;
+        float view_ray_density_out = sampleDensity(traversal.origin + p_out * traversal.dir);
+        float step_density = 0.5 * step_len * (view_ray_density_in + view_ray_density_out);
+        total_density += step_density;
     } while (stepRayTraversal(traversal));
-    return density;
+    return total_density;
 }
 
 bool rayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTraversalData traversal, out RayData ray_data) {
     ray_data.total_density = 0.;
     ray_data.total_light = vec3(0.);
-
-    if (!initRayTraversal(_ray_origin, _ray_direction, traversal))
+    if (!initRayTraversal(_ray_origin, normalize(_ray_direction), traversal))
         return false;
 
+    // TODO: reflection, refraction, etc...
+    
+    // la vie de ma mère je suis trop smart
+    // merci cem yuskel : https://www.youtube.com/watch?v=y4KdxaMC69w&t=3541s
+    // merci ça : https://www.scratchapixel.com/lessons/3d-basic-rendering/volume-rendering-for-developers/intro-volume-rendering.html
+    // en sah
+    vec3 p_in = traversal.origin + traversal.t_in * traversal.dir;
+    float view_ray_density_in = sampleDensity(p_in);
+    float sun_ray_density_in = gridDensityToSun(p_in);
     do {
-        // TODO: reflection, refraction, etc...
+        float step_len = traversal.t_out - traversal.t_in;
+        vec3 p_out = traversal.origin + traversal.t_out * traversal.dir;
 
-        float density_along_step = texture(grid_cell_densities, vec3(traversal.current_cell_pos) / vec3(grid_size)).r * (traversal.t_out - traversal.t_in);
-        ray_data.total_density += density_along_step;
+        float view_ray_density_out = sampleDensity(p_out);
+        float sun_ray_density_out = gridDensityToSun(p_out);
 
-        // TODO: sample multiple point along view ray
-        vec3 cell_pos = grid_pos + vec3(traversal.current_cell_pos) * grid_cell_dims;
-        float sun_total_density = rayDensityTraversal(cell_pos, normalize(sun_pos - cell_pos));
-        vec3 transmitted_sun_light = exp(-sun_total_density * scattering_coefs);
+        float step_density = 0.5 * step_len * (view_ray_density_in + view_ray_density_out);
+        
+        vec3 transmittance_view_in = exp(-scattering_coefs * ray_data.total_density);
+        vec3 transmittance_seg = exp(-scattering_coefs * step_density);
+        vec3 transmittance_sun = 0.5 * (exp(-scattering_coefs * sun_ray_density_in) + exp(-scattering_coefs * sun_ray_density_out));
+        
+        ray_data.total_light += transmittance_view_in * (1. - transmittance_seg) * transmittance_sun;
+        ray_data.total_density += step_density;
 
-        vec3 in_scattered_light = transmitted_sun_light * density_along_step * scattering_coefs;
-        vec3 view_ray_transmittance = exp(-ray_data.total_density * scattering_coefs);
-        ray_data.total_light += in_scattered_light * view_ray_transmittance;
+        p_in = p_out;
+        view_ray_density_in = view_ray_density_out;
+        sun_ray_density_in = sun_ray_density_out;
     } while (stepRayTraversal(traversal));
 
     return true;
