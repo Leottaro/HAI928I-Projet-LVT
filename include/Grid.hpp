@@ -47,18 +47,20 @@ public:
     //
 
     // Convert a cell position as a uvec3 to its index in the stored m_data vector
-    inline uint cellPosToIndexZorder(glm::u64vec3 _cell_pos) const {
-        for (uint dim = 0; dim < 3; dim++) {
-            assert(_cell_pos[dim] <= ZORDER_3D_LIMIT);
-            _cell_pos[dim] &= ZORDER_3D_LIMIT;
-            _cell_pos[dim] = (_cell_pos[dim] | (_cell_pos[dim] << 32)) & ZORDER_3D_MASK1;
-            _cell_pos[dim] = (_cell_pos[dim] | (_cell_pos[dim] << 16)) & ZORDER_3D_MASK2;
-            _cell_pos[dim] = (_cell_pos[dim] | (_cell_pos[dim] << 8)) & ZORDER_3D_MASK3;
-            _cell_pos[dim] = (_cell_pos[dim] | (_cell_pos[dim] << 4)) & ZORDER_3D_MASK4;
-            _cell_pos[dim] = (_cell_pos[dim] | (_cell_pos[dim] << 2)) & ZORDER_3D_MASK5;
-        }
+    inline uint cellPosToIndexZorder(glm::u64vec3 p_cell_pos) const {
+        // for (uint dim = 0; dim < 3; dim++) {
+        //     assert(_cell_pos[dim] <= ZORDER_3D_LIMIT);
+        //     _cell_pos[dim] &= ZORDER_3D_LIMIT;
+        //     _cell_pos[dim] = (_cell_pos[dim] | (_cell_pos[dim] << 32)) & ZORDER_3D_MASK1;
+        //     _cell_pos[dim] = (_cell_pos[dim] | (_cell_pos[dim] << 16)) & ZORDER_3D_MASK2;
+        //     _cell_pos[dim] = (_cell_pos[dim] | (_cell_pos[dim] << 8)) & ZORDER_3D_MASK3;
+        //     _cell_pos[dim] = (_cell_pos[dim] | (_cell_pos[dim] << 4)) & ZORDER_3D_MASK4;
+        //     _cell_pos[dim] = (_cell_pos[dim] | (_cell_pos[dim] << 2)) & ZORDER_3D_MASK5;
+        // }
+// 
+        // return _cell_pos.x | (_cell_pos.y << 1) | (_cell_pos.z << 2);
 
-        return _cell_pos.x | (_cell_pos.y << 1) | (_cell_pos.z << 2);
+        return p_cell_pos.z * m_size.x * m_size.y + p_cell_pos.y * m_size.x + p_cell_pos.x;
     }
 
     //       ___     _   _                __       ___      _   _
@@ -93,7 +95,7 @@ public:
 
     inline CellData getCellOrElse(const glm::ivec3 & p_cell_pos, const CellData& p_else) const {
         return
-            (p_cell_pos.x < 0 or p_cell_pos.x >= m_size.x or p_cell_pos.y < 0 or p_cell_pos.y >= m_size.y or p_cell_pos.z < 0 or p_cell_pos.z >= m_size.z)
+            (p_cell_pos.x < 0 or uint(p_cell_pos.x) >= m_size.x or p_cell_pos.y < 0 or uint(p_cell_pos.y) >= m_size.y or p_cell_pos.z < 0 or uint(p_cell_pos.z) >= m_size.z)
         ?
             p_else
         :
@@ -335,6 +337,14 @@ public:
         m_density.forEachCell(
             [](float & density) {
                 density = static_cast<float>(rand()) / RAND_MAX;
+            }
+        );
+    }
+
+    void setDensity(const float p_density) {
+        m_density.forEachCell(
+            [p_density](float & density) {
+                density = p_density;
             }
         );
     }

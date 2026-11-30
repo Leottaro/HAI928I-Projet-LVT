@@ -7,7 +7,7 @@ QVector3D glm_to_QVector(const glm::vec3 & p_vector) {
     return QVector3D(p_vector.x, p_vector.y, p_vector.z);
 }
 
-GLScene::GLScene(QWidget *parent) : QOpenGLWidget(parent), m_grid({32, 32, 32}) {
+GLScene::GLScene(QWidget *parent) : QOpenGLWidget(parent), m_grid({64, 64, 64}) {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
 
@@ -27,6 +27,7 @@ GLScene::GLScene(QWidget *parent) : QOpenGLWidget(parent), m_grid({32, 32, 32}) 
     m_grid.setWorldPos(glm::vec3(-1.f, -1.f, -1.f));
     m_grid.setWorldCellSize(2.f / glm::vec3(m_grid.getSize()));
     m_grid.randomizeDensity();
+    // m_grid.setDensity(1.f);
 }
 
 GLScene::~GLScene() {

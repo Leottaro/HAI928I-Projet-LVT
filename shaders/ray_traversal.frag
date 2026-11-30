@@ -237,17 +237,18 @@ vec4 rayColor(in RayData _ray_data) {
     return vec4(WATER_COLOR * _ray_data.max_density, 1.f);
 }
 uint cellPosToIndexZorder(uvec3 _pos) {
-    uvec3 buff = _pos;
-    for(uint dim = 0; dim < 3; dim++) {
-        buff[dim] = (buff[dim] | (buff[dim] << 16)) & uint(0xFF0000FF);
-        buff[dim] = (buff[dim] | (buff[dim] << 8)) & uint(0x0F00F00F);
-        buff[dim] = (buff[dim] | (buff[dim] << 4)) & uint(0xC30C30C3);
-        buff[dim] = (buff[dim] | (buff[dim] << 2)) & uint(0x49249249);
-    }
-
-    uint res = 0;
-    for(uint dim = 0; dim < 3; dim++) res |= (buff[dim] << dim);
-    return res;
+    // uvec3 buff = _pos;
+    // for(uint dim = 0; dim < 3; dim++) {
+    //     buff[dim] = (buff[dim] | (buff[dim] << 16)) & uint(0xFF0000FF);
+    //     buff[dim] = (buff[dim] | (buff[dim] << 8)) & uint(0x0F00F00F);
+    //     buff[dim] = (buff[dim] | (buff[dim] << 4)) & uint(0xC30C30C3);
+    //     buff[dim] = (buff[dim] | (buff[dim] << 2)) & uint(0x49249249);
+    // }
+// 
+    // uint res = 0;
+    // for(uint dim = 0; dim < 3; dim++) res |= (buff[dim] << dim);
+    // return res;
+    return _pos.z * grid_size.x * grid_size.y + _pos.y * grid_size.x + _pos.x;
 }
 
 void main() {

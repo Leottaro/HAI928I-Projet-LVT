@@ -89,7 +89,7 @@ void EulerianFluidGrid::advection(float p_delta_time) {
     );
 
     std::cout << "after advecting density" << std::endl;
-    std::cout << "density  (1, 1, 1) : " << m_density.getCell(glm::uvec3(1, 1, 1)) << std::endl;
+    std::cout << "density  (1, 1, 1) : " << m_density.getCell(glm::uvec3(1, 1, 1)) << std::endl << std::endl;
 
     // replace(m_velocity_x, new_velocity_x);
     // replace(m_velocity_y, new_velocity_y);
@@ -101,7 +101,7 @@ void EulerianFluidGrid::integrateVelocity(float p_delta_time) {
     m_velocity_y.forEachCell(
         [p_delta_time](float & p_velocity){
             float acceleration = 0.f;  // in m.s-2
-            // acceleration += GRAVITY;
+            acceleration += GRAVITY;
             p_velocity += acceleration * p_delta_time;
         }
     );
@@ -110,14 +110,14 @@ void EulerianFluidGrid::integrateVelocity(float p_delta_time) {
 float EulerianFluidGrid::getCellDivergence(const glm::uvec3 & p_cell_index) const {
     float divergence = 0.f;
 
-    divergence += isCellFluid(p_cell_index + glm::uvec3(+1, 0, 0)) ? m_velocity_x.getCell(p_cell_index                      ) : 0.f;
-    divergence -= isCellFluid(p_cell_index + glm::uvec3(-1, 0, 0)) ? m_velocity_x.getCell(p_cell_index - glm::uvec3(1, 0, 0)) : 0.f;
+    divergence += isCellFluid(glm::ivec3(p_cell_index) + glm::ivec3(+1, 0, 0)) ? m_velocity_x.getCell(p_cell_index                      ) : 0.f;
+    divergence -= isCellFluid(glm::ivec3(p_cell_index) + glm::ivec3(-1, 0, 0)) ? m_velocity_x.getCell(p_cell_index - glm::uvec3(1, 0, 0)) : 0.f;
 
-    divergence += isCellFluid(p_cell_index + glm::uvec3(0, +1, 0)) ? m_velocity_y.getCell(p_cell_index                      ) : 0.f;
-    divergence -= isCellFluid(p_cell_index + glm::uvec3(0, -1, 0)) ? m_velocity_y.getCell(p_cell_index - glm::uvec3(0, 1, 0)) : 0.f;
+    divergence += isCellFluid(glm::ivec3(p_cell_index) + glm::ivec3(0, +1, 0)) ? m_velocity_y.getCell(p_cell_index                      ) : 0.f;
+    divergence -= isCellFluid(glm::ivec3(p_cell_index) + glm::ivec3(0, -1, 0)) ? m_velocity_y.getCell(p_cell_index - glm::uvec3(0, 1, 0)) : 0.f;
 
-    divergence += isCellFluid(p_cell_index + glm::uvec3(0, 0, +1)) ? m_velocity_z.getCell(p_cell_index                      ) : 0.f;
-    divergence -= isCellFluid(p_cell_index + glm::uvec3(0, 0, -1)) ? m_velocity_z.getCell(p_cell_index - glm::uvec3(0, 0, 1)) : 0.f;
+    divergence += isCellFluid(glm::ivec3(p_cell_index) + glm::ivec3(0, 0, +1)) ? m_velocity_z.getCell(p_cell_index                      ) : 0.f;
+    divergence -= isCellFluid(glm::ivec3(p_cell_index) + glm::ivec3(0, 0, -1)) ? m_velocity_z.getCell(p_cell_index - glm::uvec3(0, 0, 1)) : 0.f;
 
 
     return divergence;
@@ -167,7 +167,7 @@ float EulerianFluidGrid::getCellAverageSurroundingPressure(const glm::uvec3 & p_
 void EulerianFluidGrid::pressureSolverStep(const float p_delta_time) {
     m_pressure.forEachCell(
         [&](const glm::uvec3 & cell_pos, float & pressure) {
-            pressure = getCellAverageSurroundingPressure(cell_pos) + m_world_cell_size.x * getCellDivergence(cell_pos) / p_delta_time;
+            pressure = getCellAverageSurroundingPressure(cell_pos) - m_world_cell_size.x * getCellDivergence(cell_pos) / (6.f * p_delta_time);
         }
     );
 }
@@ -221,7 +221,7 @@ void EulerianFluidGrid::update(float p_delta_time) {
     advection(p_delta_time);
     integrateVelocity(p_delta_time);
     projection(p_delta_time);
-    endStep();
+    // endStep();
 
     /*std::cout << "density as grid: " << std::endl;
     for (size_t z = 0 ; z < m_size.z ; z++){
