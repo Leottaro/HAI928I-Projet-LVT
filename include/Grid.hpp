@@ -29,9 +29,9 @@ public:
     inline const QVector3D& getPos() const { return m_pos; }
 
     inline const CellData& getCell(size_t i) const { return m_data[i]; }
-    inline const CellData& getCell(const glm::uvec3& _cell_pos) const { return m_data[cellPosToIndexZorder(_cell_pos)]; }
+    inline const CellData& getCell(const glm::uvec3& _cell_pos) const { return m_data[cellPosToIndex(_cell_pos)]; }
     inline CellData& getCell(size_t i) { return m_data[i]; }
-    inline CellData& getCell(const glm::uvec3& _cell_pos) { return m_data[cellPosToIndexZorder(_cell_pos)]; }
+    inline CellData& getCell(const glm::uvec3& _cell_pos) { return m_data[cellPosToIndex(_cell_pos)]; }
     inline const std::vector<CellData>& data() const { return m_data; }
     inline std::vector<CellData>& data() { return m_data; }
 
@@ -42,20 +42,10 @@ public:
             res[i] = std::max(res[i], uint(rel[i]));
         return res;
     }
-    inline uint cellPosToIndexZorder(glm::uvec3 _cell_pos) const {
-        for (uint dim = 0; dim < 3; dim++) {
-            _cell_pos[dim] = (_cell_pos[dim] | (_cell_pos[dim] << 16)) & uint(0xFF0000FF);
-            _cell_pos[dim] = (_cell_pos[dim] | (_cell_pos[dim] << 8)) & uint(0x0F00F00F);
-            _cell_pos[dim] = (_cell_pos[dim] | (_cell_pos[dim] << 4)) & uint(0xC30C30C3);
-            _cell_pos[dim] = (_cell_pos[dim] | (_cell_pos[dim] << 2)) & uint(0x49249249);
-        }
-
-        uint res = 0;
-        for (uint dim = 0; dim < 3; dim++)
-            res |= (_cell_pos[dim] << dim);
-        return res;
+    inline uint cellPosToIndex(glm::uvec3 _cell_pos) const {
+        return (_cell_pos.z * m_size.y + _cell_pos.y) * m_size.x + _cell_pos.x;
     }
-    inline uint posToIndexZorder(const QVector3D& _pos) const { return cellPosToIndexZorder(posToCellPos(_pos)); }
+    inline uint posToIndex(const QVector3D& _pos) const { return cellPosToIndex(posToCellPos(_pos)); }
 
     inline void forEachCell(const std::function<void(size_t, CellData&)>& _f) {
         for (size_t i = 0; i < m_cell_number; i++)
@@ -66,7 +56,7 @@ public:
         for (cell_pos.z = 0; cell_pos.z < m_size.z; cell_pos.z++) {
             for (cell_pos.y = 0; cell_pos.y < m_size.y; cell_pos.y++) {
                 for (cell_pos.x = 0; cell_pos.x < m_size.x; cell_pos.x++) {
-                    size_t i = cellPosToIndexZorder(cell_pos);
+                    size_t i = cellPosToIndex(cell_pos);
                     _f(i, cell_pos, getCell(i));
                 }
             }
@@ -81,7 +71,7 @@ public:
         for (cell_pos.z = 0; cell_pos.z < m_size.z; cell_pos.z++) {
             for (cell_pos.y = 0; cell_pos.y < m_size.y; cell_pos.y++) {
                 for (cell_pos.x = 0; cell_pos.x < m_size.x; cell_pos.x++) {
-                    size_t i = cellPosToIndexZorder(cell_pos);
+                    size_t i = cellPosToIndex(cell_pos);
                     _f(i, cell_pos, getCell(i));
                 }
             }
@@ -99,6 +89,5 @@ public:
     inline const GridBase<QVector3D>& velocities() const { return m_velocities_grid; }
 
     inline void update(float) {
-        forEachCell([&](size_t, const glm::uvec3&, float& density) { density *= (rand() % 2 == 0) ? 1.f / 0.95f : 0.95f; });
-    }
+        forEachCell([&](size_t, const glm::uvec3&, float& density) { density = std::clamp(density * ((rand() % 2 == 0) ? 1-1.e-1f : 1+1.e-1f), 0.f, 1.f); });    }
 };

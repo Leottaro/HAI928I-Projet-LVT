@@ -3,6 +3,8 @@
 #include "Camera.hpp"
 #include "Grid.hpp"
 
+#include <qvectornd.h>
+
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QKeyEvent>
@@ -17,6 +19,10 @@
 #include <QVector3D>
 #include <QWheelEvent>
 #include <QWidget>
+
+enum class DisplayType: uint { AIP, MIP, Volumetric, __COUNT };
+inline static constexpr uint NB_DISPLAY_TYPE{static_cast<uint>(DisplayType::__COUNT)};
+inline static constexpr std::array<const char*, NB_DISPLAY_TYPE> DISPLAY_TYPES_STR{"AIP", "MIP", "Volumetric"};
 
 class GLScene : public QOpenGLWidget,
                 protected QOpenGLExtraFunctions {
@@ -36,13 +42,18 @@ private:
 
     std::unique_ptr<QOpenGLShaderProgram> m_program;
     QOpenGLVertexArrayObject m_vao;
-    GLuint m_grid_ssbo{0};
 
-    uint m_samples{1};
+    uint m_samples{1u};
+    DisplayType m_display_type{DisplayType::Volumetric};
+    QVector3D m_scattering_coefs{10., 8., 3.};
+    QVector3D m_sun_pos{0., 1.2, 0.};
 
     Camera m_camera;
-    FluidGrid m_grid;
-    bool m_grid_updated{false};
+    FluidGrid m_grid{
+        {64, 64, 64}
+    };
+    GLuint m_grid_texture{0};
+    bool m_grid_updated{true};
 
 public:
     explicit GLScene(QWidget* parent = nullptr);
@@ -50,7 +61,15 @@ public:
 
     QSize minimumSizeHint() const override;
     QSize sizeHint() const override;
-    const Camera& camera() const { return m_camera; }
+
+    uint getSamples() { return m_samples; }
+    DisplayType getDisplayType() { return m_display_type; }
+    const QVector3D& getSunPos() const { return m_sun_pos; }
+    const QVector3D& getScatteringCoefs() const { return m_scattering_coefs; }
+
+    const Camera& getCamera() const { return m_camera; }
+
+    const FluidGrid& getGrid() const { return m_grid; }
 
 protected:
     void initializeGL() override;
@@ -59,6 +78,7 @@ protected:
 
     void keyPressEvent(QKeyEvent* event) override;
     void keyReleaseEvent(QKeyEvent* event) override;
+    void focusInEvent(QFocusEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
 
     void wheelEvent(QWheelEvent* event) override;
@@ -73,8 +93,14 @@ private:
 
 public slots:
     void updateObjects();
+    bool recompileShaders();
 
     void setSamples(int _samples);
+    void setDisplayType(DisplayType _type);
+    void setScatteringCoefs(const QVector3D& _scattering_coefs);
+    void setScatteringCoefsAxis(uint8_t axis, double v);
+    void setSunPos(const QVector3D& _sun_pos);
+    void setSunPosAxis(uint8_t axis, double v);
 
     void setCamType(Camera::ControlType _type);
     void cycleCamType();
@@ -89,8 +115,13 @@ public slots:
     void setCamZoomRange(const QVector2D& _zoom_range);
     void setCamElasticity(float _elasticity);
 
+    void resizeGrid(uint x, uint y, uint z);
+
 signals:
     void samplesChanged(int _samples);
+    void displayTypeChanged(DisplayType _type);
+    void scatteringCoefsChanged(const QVector3D& _scattering_coefs);
+    void sunPosChanged(const QVector3D& _sun_pos);
 
     void camTypeChanged(Camera::ControlType _type);
     void camPosChanged(const QVector3D& _cam_pos);

@@ -1,23 +1,25 @@
 #include "glScene.hpp"
 
 #include "Grid.hpp"
+#include <GL/gl.h>
+#include <qopenglext.h>
 
-GLScene::GLScene(QWidget *parent) : QOpenGLWidget(parent), m_grid({64, 64, 64}) {
+constexpr const char *VERTEX_SHADER_FILE = "./shaders/viewport.vert";
+constexpr const char *FRAGMENT_SHADER_FILE = "./shaders/ray_traversal.frag";
+
+GLScene::GLScene(QWidget *parent) : QOpenGLWidget(parent) {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
 
     m_core = QSurfaceFormat::defaultFormat().profile() == QSurfaceFormat::CoreProfile;
 
-    m_update_timer.setInterval(100);
+    m_update_timer.setInterval(0);
     m_update_timer.setTimerType(Qt::PreciseTimer);
     m_update_timer.setSingleShot(false);
     connect(&m_update_timer, &QTimer::timeout, this, &GLScene::updateObjects);
-    // connect(&m_update_timer, &QTimer::timeout, this, []() { std::cout << "salut" << std::endl; });
 
     m_update_timer.start();
     m_update_clock.restart();
-
-    m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = static_cast<float>(rand()) / RAND_MAX; });
 }
 
 GLScene::~GLScene() {
@@ -35,17 +37,20 @@ QSize GLScene::sizeHint() const {
 
 void GLScene::updateObjects() {
     const float delta_time = static_cast<float>(m_update_clock.nsecsElapsed()) * 1e-9f;
+    m_update_clock.restart();
 
-    if (m_camera.m_type != Camera::ControlType::FreeCam) {
+    if (m_camera.m_type == Camera::ControlType::FreeCam) {
         m_camera.onKeysHeld(m_pressed_keys, delta_time);
         emit camPosChanged(m_camera.m_cam_pos);
     }
 
-    m_grid.update(delta_time);
-    m_grid_updated = true;
+    if (m_pressed_keys.contains(Qt::Key::Key_R)) {
+        recompileShaders();
+    }
+    // m_grid.update(delta_time);
+    // m_grid_updated = true;
 
     update();
-    m_update_clock.restart();
 }
 
 void GLScene::initializeGL() {
@@ -56,31 +61,28 @@ void GLScene::initializeGL() {
     f->initializeOpenGLFunctions();
     f->glClearColor(0, 0, 0, 1);
 
-    // A core profile refuses to draw without a VAO bound, even when the vertices come from gl_VertexID.
     m_vao.create();
 
-    m_program.reset(new QOpenGLShaderProgram());
-    // Compile vertex shader
-    if (!m_program->addShaderFromSourceFile(QOpenGLShader::Vertex, "./shaders/viewport.vert"))
-        close();
-
-    // Compile fragment shader
-    if (!m_program->addShaderFromSourceFile(QOpenGLShader::Fragment, "./shaders/ray_traversal.frag"))
-        close();
-
-    // Link shader pipeline
-    if (!m_program->link())
-        close();
-
-    // Bind shader pipeline for use
-    if (!m_program->bind())
+    if (!recompileShaders())
         close();
 
     // Grid
-    f->glGenBuffers(1, &m_grid_ssbo);
-    f->glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_grid_ssbo);
-    f->glBufferData(GL_SHADER_STORAGE_BUFFER, m_grid.data().size() * sizeof(float), nullptr, GL_DYNAMIC_DRAW);
-    f->glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m_grid_ssbo);
+    f->glActiveTexture(GL_TEXTURE0);
+    f->glGenTextures(1, &m_grid_texture);
+    f->glBindTexture(GL_TEXTURE_3D, m_grid_texture);
+    
+    f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+
+    // need mirrored repeat so GL_LINEAR don't sample other sides
+    f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT);
+    f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
+    f->glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_MIRRORED_REPEAT);
+    
+    f->glTexParameterf(GL_TEXTURE_3D, GL_TEXTURE_MIN_LOD, 0.f);
+    f->glTexParameterf(GL_TEXTURE_3D, GL_TEXTURE_MAX_LOD, 0.f);
+
+    resizeGrid(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
 
     m_program->release();
 }
@@ -89,8 +91,8 @@ void GLScene::paintGL() {
     QOpenGLExtraFunctions *f = QOpenGLContext::currentContext()->extraFunctions();
 
     if (m_grid_updated) {
-        f->glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_grid_ssbo);
-        f->glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, m_grid.data().size() * sizeof(float), m_grid.data().data());
+        f->glBindTexture(GL_TEXTURE_3D, m_grid_texture);
+        f->glTexImage3D(GL_TEXTURE_3D, 0, GL_R32F, m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z, 0, GL_RED, GL_FLOAT, m_grid.data().data());
         m_grid_updated = false;
     }
 
@@ -100,15 +102,20 @@ void GLScene::paintGL() {
     QOpenGLVertexArrayObject::Binder vao(&m_vao);
 
     // Display
-    f->glUniform3ui(m_program->uniformLocation("grid_size"), m_grid.getSize()[0], m_grid.getSize()[1], m_grid.getSize()[2]);
-    m_program->setUniformValue("grid_pos", m_grid.getPos());
-    m_program->setUniformValue("grid_cell_dims", m_grid.getCellDims());
-    m_program->setUniformValue("n_samples", m_samples);
+    f->glUniform1ui(m_program->uniformLocation("n_samples"), m_samples);
+    f->glUniform1ui(m_program->uniformLocation("display_type"), static_cast<uint>(m_display_type));
+    m_program->setUniformValue("scattering_coefs", m_scattering_coefs);
+    m_program->setUniformValue("sun_pos", m_sun_pos);
 
     // Camera
     m_program->setUniformValue("near_plane", m_camera.m_near_far.x());
     m_program->setUniformValue("cam_pos", m_camera.getCamPos());
     m_program->setUniformValue("viewproj_inverse", (m_camera.getProjection() * m_camera.getView()).inverted());
+
+    // Grid
+    f->glUniform3ui(m_program->uniformLocation("grid_size"), m_grid.getSize()[0], m_grid.getSize()[1], m_grid.getSize()[2]);
+    m_program->setUniformValue("grid_pos", m_grid.getPos());
+    m_program->setUniformValue("grid_cell_dims", m_grid.getCellDims());
 
     // gl_FragCoord is in framebuffer pixels, which differ from widget pixels on HiDPI screens.
     const QSizeF framebuffer = size() * devicePixelRatioF();
@@ -129,10 +136,23 @@ void GLScene::cleanupGL() {
     makeCurrent();
     QOpenGLExtraFunctions *f = QOpenGLContext::currentContext()->extraFunctions();
     m_program.reset(nullptr);
-    f->glDeleteBuffers(1, &m_grid_ssbo);
-    m_grid_ssbo = 0;
+    if (m_grid_texture != 0) {
+        f->glDeleteTextures(1, &m_grid_texture);
+        m_grid_texture = 0;
+    }
     m_vao.destroy();
     doneCurrent();
+}
+
+bool GLScene::recompileShaders() {
+    m_program.reset(new QOpenGLShaderProgram());
+    if (!m_program->addShaderFromSourceFile(QOpenGLShader::Vertex, VERTEX_SHADER_FILE))
+        return false;
+    if (!m_program->addShaderFromSourceFile(QOpenGLShader::Fragment, FRAGMENT_SHADER_FILE))
+        return false;
+    if (!m_program->link())
+        return false;
+    return m_program->bind();
 }
 
 void GLScene::keyPressEvent(QKeyEvent *_event) {
@@ -145,6 +165,11 @@ void GLScene::keyReleaseEvent(QKeyEvent *_event) {
     if (_event->isAutoRepeat())
         return;
     m_pressed_keys.remove(_event->key());
+}
+
+void GLScene::focusInEvent(QFocusEvent *_event) {
+    recompileShaders();
+    QOpenGLWidget::focusInEvent(_event);
 }
 
 void GLScene::focusOutEvent(QFocusEvent *_event) {
@@ -192,6 +217,31 @@ void GLScene::leaveEvent(QEvent *) {
 void GLScene::setSamples(int v) {
     m_samples = v;
     emit samplesChanged(m_samples);
+    update();
+}
+void GLScene::setDisplayType(DisplayType _type) {
+    m_display_type = _type;
+    emit displayTypeChanged(m_display_type);
+    update();
+}
+void GLScene::setSunPos(const QVector3D &_sun_pos) {
+    m_sun_pos = _sun_pos;
+    emit sunPosChanged(_sun_pos);
+    update();
+}
+void GLScene::setSunPosAxis(uint8_t axis, double v) {
+    m_sun_pos[axis] = v;
+    emit camPosChanged(m_sun_pos);
+    update();
+}
+void GLScene::setScatteringCoefs(const QVector3D &_scattering_coefs) {
+    m_scattering_coefs = _scattering_coefs;
+    emit scatteringCoefsChanged(_scattering_coefs);
+    update();
+}
+void GLScene::setScatteringCoefsAxis(uint8_t axis, double v) {
+    m_scattering_coefs[axis] = v;
+    emit camPosChanged(m_scattering_coefs);
     update();
 }
 void GLScene::setCamType(Camera::ControlType _type) {
@@ -263,4 +313,17 @@ void GLScene::setCamElasticity(float _elasticity) {
     m_camera.refresh();
     emit camElasticityChanged(m_camera.m_elasticity);
     update();
+}
+void GLScene::resizeGrid(uint x, uint y, uint z) {
+    m_grid = FluidGrid({x, y, z});
+    m_grid_updated = true;
+    // m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = 0.f; });
+    // m_grid.forEachCell([](size_t, const glm::uvec3 &_pos, float &_density) { _density = _pos.x == 0 || _pos.y == 0 || _pos.z == 0; });
+    m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = static_cast<float>(rand()) / RAND_MAX; });
+    // m_grid.forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) { _density = static_cast<float>(_pos.y) / (y+1); });
+    // m_grid.forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) {
+    //     float base_density = static_cast<float>(_pos.y+1) / y;
+    //     float random_factor = static_cast<float>(rand()) / RAND_MAX;
+    //     _density = std::clamp(base_density + 0.25f * (random_factor - 0.5f), 0.f, 1.f);
+    //  });
 }

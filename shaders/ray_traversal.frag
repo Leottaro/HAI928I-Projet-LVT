@@ -1,23 +1,26 @@
-#version 430 core
-const float FLT_MAX = 3.402823466e+38;
+#version 460 core
 
 // ================================================================================================
 // ======================================== IN/OUT/UNIFORMS =======================================
 // ================================================================================================
-layout(binding = 0, std430) buffer z_order_grid_data_buff {
-    float grid_cell_densities[];
-};
-
-uniform uvec3 grid_size;
-uniform vec3 grid_pos;
-uniform vec3 grid_cell_dims;
 
 uniform float near_plane;
 uniform vec3 cam_pos;
 uniform mat4 viewproj_inverse;
+uniform vec2 inv_screen;
+
+uniform sampler3D grid_cell_densities;
+uniform uvec3 grid_size;
+uniform vec3 grid_pos;
+uniform vec3 grid_cell_dims;
+vec3 grid_max = grid_pos + grid_size * grid_cell_dims;
 
 uniform uint n_samples;
-uniform vec2 inv_screen;
+uniform uint display_type; // 0 = AIP, 1 = MIP, 2 = Volumetric
+uniform vec3 scattering_coefs;
+
+// TODO: multiple lights, each got a color
+uniform vec3 sun_pos;
 
 in vec2 f_uv;
 out vec4 out_color;
@@ -26,54 +29,39 @@ out vec4 out_color;
 // ==================================== RAY GENERATION HELPERS ====================================
 // ================================================================================================
 
-// https://stackoverflow.com/questions/4200224/random-noise-functions-for-glsl
+// Source - https://stackoverflow.com/a/17479300
+// Posted by Spatial
+// Retrieved 2026-11-27, License - CC BY-SA 3.0
 // A single iteration of Bob Jenkins' One-At-A-Time hashing algorithm.
-uint hash(uint x) {
-    x += (x << 10u);
-    x ^= (x >> 6u);
-    x += (x << 3u);
-    x ^= (x >> 11u);
-    x += (x << 15u);
+uint hash( uint x ) {
+    x += ( x << 10u );
+    x ^= ( x >>  6u );
+    x += ( x <<  3u );
+    x ^= ( x >> 11u );
+    x += ( x << 15u );
     return x;
 }
-
 // Compound versions of the hashing algorithm I whipped together.
-uint hash(uvec2 v) {
-    return hash(v.x ^ hash(v.y));
-}
-uint hash(uvec3 v) {
-    return hash(v.x ^ hash(v.y) ^ hash(v.z));
-}
-uint hash(uvec4 v) {
-    return hash(v.x ^ hash(v.y) ^ hash(v.z) ^ hash(v.w));
-}
-
+uint hash( uvec2 v ) { return hash( v.x ^ hash(v.y)                         ); }
+uint hash( uvec3 v ) { return hash( v.x ^ hash(v.y) ^ hash(v.z)             ); }
+uint hash( uvec4 v ) { return hash( v.x ^ hash(v.y) ^ hash(v.z) ^ hash(v.w) ); }
 // Construct a float with half-open range [0:1] using low 23 bits.
 // All zeroes yields 0.0, all ones yields the next smallest representable value below 1.0.
-float floatConstruct(uint m) {
+float floatConstruct( uint m ) {
     const uint ieeeMantissa = 0x007FFFFFu; // binary32 mantissa bitmask
-    const uint ieeeOne = 0x3F800000u;      // 1.0 in IEEE binary32
+    const uint ieeeOne      = 0x3F800000u; // 1.0 in IEEE binary32
 
-    m &= ieeeMantissa; // Keep only mantissa bits (fractional part)
-    m |= ieeeOne;      // Add fractional part to 1.0
+    m &= ieeeMantissa;                     // Keep only mantissa bits (fractional part)
+    m |= ieeeOne;                          // Add fractional part to 1.0
 
-    float f = uintBitsToFloat(m); // Range [1:2]
-    return f - 1.0;               // Range [0:1]
+    float  f = uintBitsToFloat( m );       // Range [1:2]
+    return f - 1.0;                        // Range [0:1]
 }
-
 // Pseudo-random value in half-open range [0:1].
-float random(float x) {
-    return floatConstruct(hash(floatBitsToUint(x)));
-}
-float random(vec2 v) {
-    return floatConstruct(hash(floatBitsToUint(v)));
-}
-float random(vec3 v) {
-    return floatConstruct(hash(floatBitsToUint(v)));
-}
-float random(vec4 v) {
-    return floatConstruct(hash(floatBitsToUint(v)));
-}
+float random( float x ) { return floatConstruct(hash(floatBitsToUint(x))); }
+float random( vec2  v ) { return floatConstruct(hash(floatBitsToUint(v))); }
+float random( vec3  v ) { return floatConstruct(hash(floatBitsToUint(v))); }
+float random( vec4  v ) { return floatConstruct(hash(floatBitsToUint(v))); }
 
 vec2 screenToCamSpace(vec2 screen_coords) {
     return vec2((screen_coords.x - 0.5) * 2., (0.5 - screen_coords.y) * 2.);
@@ -82,193 +70,214 @@ vec3 applyTransformation(vec3 vec, float w, mat4 transfo) {
     vec4 temp = transfo * vec4(vec, w);
     return temp.w == 0 ? vec3(temp.x, temp.y, temp.z) : vec3(temp.x, temp.y, temp.z) / temp.w;
 }
+uvec3 posToCellPos(vec3 _pos) {
+    vec3 rel = floor((_pos - grid_pos) / grid_cell_dims);
+    return uvec3(max(rel, vec3(0.0)));
+}
 
 // ================================================================================================
 // ===================================== RAY TRAVERSAL HELPERS ====================================
 // ================================================================================================
 
-struct RayTraversalInfo {
-    uvec3 current_cell_pos, end_cell_pos;
-    vec3 tdelta, t;
-    ivec3 step;
+const float FLT_MAX = 3.40282347e38f;
+
+// https://www.researchgate.net/publication/2611491_A_Fast_Voxel_Traversal_Algorithm_for_Ray_Tracing
+struct VoxelTraversalData {
+    uvec3 current_cell_pos;
+    vec3 t_delta, t_max;
+    uvec3 step;
+
+    vec3 origin, dir, inv_dir, sgn_dir;
+    float t_in, t_out;
+    uint axis_in, axis_out;
 };
-bool intersectRayAABB(vec3 aabb_min, vec3 aabb_max, inout vec3 origin, inout vec3 direction, out float tmin, out float tmax) {
-    vec3 delta_min = aabb_min - origin;
-    vec3 delta_max = aabb_max - origin;
-
-    float t0, t1, ttemp;
-    int f0, f1, ftemp;
-
-    // X slab: -X=0, +X=3
-    t0 = delta_min.x / direction.x;
-    t1 = delta_max.x / direction.x;
-    f0 = 0;
-    f1 = 3; // -X, +X
-    if(t0 > t1) {
-        ttemp = t0;
-        t0 = t1;
-        t1 = ttemp;
-
-        ftemp = f0;
-        f0 = f1;
-        f1 = ftemp;
-    }
-    tmin = t0;
-    tmax = t1;
-
-    // Y slab: -Y=1, +Y=4
-    float tmin_tmp = delta_min.y / direction.y;
-    float tmax_tmp = delta_max.y / direction.y;
-    int fmin_tmp = 1, fmax_tmp = 4; // -Y, +Y
-    if(tmin_tmp > tmax_tmp) {
-        ttemp = tmin_tmp;
-        tmin_tmp = tmax_tmp;
-        tmax_tmp = ttemp;
-
-        ftemp = fmin_tmp;
-        fmin_tmp = fmax_tmp;
-        fmax_tmp = ftemp;
-    }
-
-    if(tmax_tmp < tmin || tmin_tmp > tmax)
-      return false;
-    if(tmin_tmp > tmin) {
-        tmin = tmin_tmp;
-    }
-    if(tmax_tmp < tmax) {
-        tmax = tmax_tmp;
-    }
-
-    // Z slab: -Z=2, +Z=5
-    tmin_tmp = delta_min.z / direction.z;
-    tmax_tmp = delta_max.z / direction.z;
-    fmin_tmp = 2;
-    fmax_tmp = 5; // -Z, +Z
-    if(tmin_tmp > tmax_tmp) {
-        ttemp = tmin_tmp;
-        tmin_tmp = tmax_tmp;
-        tmax_tmp = ttemp;
-
-        ftemp = fmin_tmp;
-        fmin_tmp = fmax_tmp;
-        fmax_tmp = ftemp;
-    }
-
-    if(tmax_tmp < tmin || tmin_tmp > tmax)
-      return false;
-    if(tmin_tmp > tmin) {
-        tmin = tmin_tmp;
-    }
-    if(tmax_tmp < tmax) {
-        tmax = tmax_tmp;
-    }
-
-    return true;
+uint getStepAxis(in vec3 t_max) {
+    return t_max.x < t_max.y && t_max.x < t_max.z ? 0u : t_max.x >= t_max.y && t_max.y < t_max.z ? 1u : 2u;
 }
-uvec3 posToCellPos(vec3 _pos) {
-    vec3 rel = floor((_pos - grid_pos) / grid_cell_dims);
-    return uvec3(max(rel, vec3(0.0)));
-}
-bool initRayTrace(vec3 _ray_origin, vec3 _ray_direction, out RayTraversalInfo _infos) {
-    float t1, t2;
-    if(!intersectRayAABB(grid_pos, grid_pos + vec3(grid_size) * grid_cell_dims, _ray_origin, _ray_direction, t1, t2) || t2 < 0.)
-      return false;
+bool intersectAABB(vec3 _aabb_min, vec3 _aabb_max, vec3 _ray_origin, vec3 _inv_dir, out float t_enter, out float t_exit, out uint axis_enter, out uint axis_exit) {
+    vec3 t1 = (_aabb_min - _ray_origin) * _inv_dir;
+    vec3 t2 = (_aabb_max - _ray_origin) * _inv_dir;
 
-    vec3 start = t1 < 0. ? _ray_origin : _ray_origin + t1 * _ray_direction;
-    vec3 end = _ray_origin + t2 * _ray_direction;
-    _infos.current_cell_pos = posToCellPos(start);
-    _infos.end_cell_pos = posToCellPos(end);
+    vec3 t_mins = min(t1, t2);
+    vec3 t_maxs = max(t1, t2);
 
-    for(int axis = 0; axis < 3; axis++) {
-        _infos.current_cell_pos[axis] = min(_infos.current_cell_pos[axis], grid_size[axis] - 1);
-        _infos.end_cell_pos[axis] = min(_infos.end_cell_pos[axis], grid_size[axis] - 1);
-
-        if(_ray_direction[axis] == 0.) {
-            _infos.step[axis] = 0;
-            _infos.tdelta[axis] = _infos.t[axis] = FLT_MAX;
-        } else {
-            _infos.step[axis] = _ray_direction[axis] > 0. ? 1 : -1;
-            _infos.tdelta[axis] = abs(grid_cell_dims[axis] / _ray_direction[axis]);
-
-            float cell_min = grid_pos[axis] + _infos.current_cell_pos[axis] * grid_cell_dims[axis];
-            float next_boundary = cell_min + (_ray_direction[axis] > 0. ? grid_cell_dims[axis] : 0.);
-            _infos.t[axis] = (next_boundary - start[axis]) / _ray_direction[axis];
+    t_enter = t_mins[0];
+    t_exit = t_maxs[0];
+    axis_enter = axis_exit = 0;
+    for (uint axis = 1; axis < 3; axis++) {
+        if (t_mins[axis] > t_enter) {
+            t_enter = t_mins[axis];
+            axis_enter = axis;
+        }
+        if (t_maxs[axis] < t_exit) {
+            t_exit = t_maxs[axis];
+            axis_exit = axis;
         }
     }
+    return t_enter < t_exit && t_exit > 0.;
+}
+bool initRayTraversal(vec3 _ray_origin, vec3 _ray_dir, out VoxelTraversalData traversal) {
+    traversal.origin = _ray_origin;
+    traversal.dir = _ray_dir;
+    traversal.inv_dir = clamp(1. / traversal.dir, vec3(-FLT_MAX), vec3(FLT_MAX));
+    traversal.sgn_dir = sign(traversal.inv_dir);
+
+    // Grid AABB intersection
+    float t_enter, t_exit;
+    uint axis_enter, axis_exit;
+    if (!intersectAABB(grid_pos, grid_pos + grid_size * grid_cell_dims, traversal.origin, traversal.inv_dir, t_enter, t_exit, axis_enter, axis_exit))
+        return false;
+    t_enter = max(t_enter, 0);
+
+    // ray traversal initialisation
+    traversal.origin += traversal.dir * t_enter;
+    vec3 enter_pos_grid_ref = (traversal.origin - grid_pos) / grid_cell_dims;
+    traversal.current_cell_pos = uvec3(clamp(floor(enter_pos_grid_ref), vec3(0), vec3(grid_size - 1)));
+
+    vec3 next_boundary = vec3(traversal.current_cell_pos) + 0.5 * (1. + traversal.sgn_dir);
+    traversal.t_max = (next_boundary - enter_pos_grid_ref) * grid_cell_dims * traversal.inv_dir;
+    traversal.t_delta = grid_cell_dims * traversal.inv_dir * traversal.sgn_dir;
+    traversal.step = uvec3(ivec3(traversal.sgn_dir));
+
+    traversal.axis_in = axis_enter;
+    traversal.axis_out = getStepAxis(traversal.t_max);
+    traversal.t_in = 0.;
+    traversal.t_out = traversal.t_max[traversal.axis_out];
 
     return true;
 }
-bool stepRayTrace(inout RayTraversalInfo _infos) {
-    uint axis;
-    if(_infos.t.x < _infos.t.y && _infos.t.x < _infos.t.z)
-      axis = 0;
-    else if(_infos.t.y < _infos.t.z)
-      axis = 1;
-    else
-      axis = 2;
+bool stepRayTraversal(inout VoxelTraversalData traversal) {
+    traversal.current_cell_pos[traversal.axis_out] += traversal.step[traversal.axis_out];
+    traversal.t_max[traversal.axis_out] += traversal.t_delta[traversal.axis_out];
 
-    int next = int(_infos.current_cell_pos[axis]) + _infos.step[axis];
-    if(next < 0 || next >= int(grid_size[axis]))
+    traversal.axis_in = traversal.axis_out;
+    traversal.axis_out = getStepAxis(traversal.t_max);
+    traversal.t_in = traversal.t_out;
+    traversal.t_out = traversal.t_max[traversal.axis_out];
+
+    return !any(greaterThanEqual(traversal.current_cell_pos, grid_size));
+}
+
+// ================================================================================================
+// ==================================== RAY Traversal FUNCTIONS ===================================
+// ================================================================================================
+float sampleDensityGridRelative(vec3 p) {
+    return texture(grid_cell_densities, p / vec3(grid_size)).r;
+}
+float sampleDensity(vec3 p) {
+    return sampleDensityGridRelative((p - grid_pos) / grid_cell_dims).r;
+}
+float gridDensityToSun(vec3 p) {
+    VoxelTraversalData traversal;
+    if (!initRayTraversal(p, normalize(sun_pos - p), traversal))
+        return 0.;
+
+    float total_density = 0.;
+    vec3 p_in = traversal.origin + traversal.t_in * traversal.dir;
+    float view_ray_density_in = sampleDensity(traversal.origin + p_in * traversal.dir);
+    do {
+        float step_len = traversal.t_out - traversal.t_in;
+        vec3 p_out = traversal.origin + traversal.t_out * traversal.dir;
+        float view_ray_density_out = sampleDensity(traversal.origin + p_out * traversal.dir);
+        float step_density = 0.5 * step_len * (view_ray_density_in + view_ray_density_out);
+        total_density += step_density;
+    } while (stepRayTraversal(traversal));
+    return total_density;
+}
+
+bool AIPRayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTraversalData traversal, inout vec3 total_light) {
+    float density_sum = 0.;
+    uint nb_cells = 0u;
+    if (!initRayTraversal(_ray_origin, normalize(_ray_direction), traversal))
         return false;
 
-    _infos.current_cell_pos[axis] = uint(next);
-    _infos.t[axis] += _infos.tdelta[axis];
+    do {
+        density_sum += sampleDensityGridRelative(traversal.current_cell_pos);
+        nb_cells++;
+    } while (stepRayTraversal(traversal));
+
+    total_light = vec3(density_sum / float(nb_cells));
     return true;
 }
+bool MIPRayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTraversalData traversal, inout vec3 total_light) {
+    float max_density = 0.;
+    if (!initRayTraversal(_ray_origin, normalize(_ray_direction), traversal))
+        return false;
+    
+    do {
+        max_density = max(max_density, sampleDensityGridRelative(traversal.current_cell_pos));
+    } while (stepRayTraversal(traversal));
 
-// ================================================================================================
-// ==================================== RAY TRAVERSAL FUNCTIONS ===================================
-// ================================================================================================
+    total_light = vec3(max_density);
+    return true;
+}
+bool volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTraversalData traversal, inout vec3 total_light) {
+    float total_density = 0.;
+    if (!initRayTraversal(_ray_origin, normalize(_ray_direction), traversal))
+        return false;
 
-const vec3 WATER_COLOR = vec3(0.32, 0.64, 0.85);
-struct RayData {
-    float max_density;
-};
-void rayInit(inout RayData _ray_data) {
-    _ray_data.max_density = 0.;
-}
-void rayStep(inout RayData _ray_data, uvec3 _pos, uint _cell_index) {
-    _ray_data.max_density = max(_ray_data.max_density, grid_cell_densities[_cell_index]);
-}
-bool rayStopCondition(inout RayData _ray_data, uvec3 _pos, uint _cell_index) {
-    return false;
-}
-vec4 rayColor(in RayData _ray_data) {
-    return vec4(WATER_COLOR * _ray_data.max_density, 1.f);
-}
-uint cellPosToIndexZorder(uvec3 _pos) {
-    uvec3 buff = _pos;
-    for(uint dim = 0; dim < 3; dim++) {
-        buff[dim] = (buff[dim] | (buff[dim] << 16)) & uint(0xFF0000FF);
-        buff[dim] = (buff[dim] | (buff[dim] << 8)) & uint(0x0F00F00F);
-        buff[dim] = (buff[dim] | (buff[dim] << 4)) & uint(0xC30C30C3);
-        buff[dim] = (buff[dim] | (buff[dim] << 2)) & uint(0x49249249);
-    }
+    // TODO: reflection, refraction, etc...
+    // TODO: optimize le truc parce que là bon
+    
+    // la vie de ma mère je suis trop smart
+    // merci cem yuskel : https://www.youtube.com/watch?v=y4KdxaMC69w&t=3541s
+    // merci ça : https://www.scratchapixel.com/lessons/3d-basic-rendering/volume-rendering-for-developers/intro-volume-rendering.html
+    // en sah
+    vec3 p_in = traversal.origin + traversal.t_in * traversal.dir;
+    float view_ray_density_in = sampleDensity(p_in);
+    float sun_ray_density_in = gridDensityToSun(p_in);
+    do {
+        float step_len = traversal.t_out - traversal.t_in;
+        vec3 p_out = traversal.origin + traversal.t_out * traversal.dir;
 
-    uint res = 0;
-    for(uint dim = 0; dim < 3; dim++) res |= (buff[dim] << dim);
-    return res;
+        float view_ray_density_out = sampleDensity(p_out);
+        float sun_ray_density_out = gridDensityToSun(p_out);
+
+        // On suppose la densité in -> out linéaire. Dans ce cas, ∫_ti^to density dt = dt*ti + dt*0.5*(to-ti) = dt*0.5*(i+o)
+        float step_density = 0.5 * step_len * (view_ray_density_in + view_ray_density_out);
+        
+        vec3 transmittance_view_in = exp(-scattering_coefs * total_density);
+        vec3 transmittance_seg = exp(-scattering_coefs * step_density);
+        vec3 transmittance_sun = 0.5 * (exp(-scattering_coefs * sun_ray_density_in) + exp(-scattering_coefs * sun_ray_density_out));
+        
+        total_light += transmittance_view_in * (1. - transmittance_seg) * transmittance_sun;
+        total_density += step_density;
+
+        p_in = p_out;
+        view_ray_density_in = view_ray_density_out;
+        sun_ray_density_in = sun_ray_density_out;
+    } while (stepRayTraversal(traversal));
+
+    return true;
 }
 
 void main() {
-    vec2 sample_offset = n_samples == 1 ? vec2(0.) : vec2(random(vec3(f_uv, 0.)), random(vec3(f_uv, 1.))) * inv_screen;
-    vec2 xy = screenToCamSpace(f_uv + sample_offset);
-    vec3 ray_direction = normalize(applyTransformation(vec3(xy, near_plane), 1., viewproj_inverse) - cam_pos);
+    out_color = vec4(0., 0., 0., 1.);
+    for (uint sample_i = 0; sample_i < n_samples; sample_i++) {
+        uint sample_seed = sample_i * 2u;
+        vec2 sample_offset = n_samples == 1u ? vec2(0.) : vec2(random(vec3(f_uv, float(sample_seed))), random(vec3(f_uv, float(sample_seed + 1u)))) * inv_screen;
+        vec2 xy = screenToCamSpace(f_uv + sample_offset);
+        vec3 ray_direction = normalize(applyTransformation(vec3(xy, near_plane), 1., viewproj_inverse) - cam_pos);
 
-    RayTraversalInfo infos;
-    if(!initRayTrace(cam_pos, ray_direction, infos))
-        discard;
-
-    uint cell_index = cellPosToIndexZorder(infos.current_cell_pos);
-
-    RayData ray_data;
-    rayInit(ray_data);
-    rayStep(ray_data, infos.current_cell_pos, cell_index);
-
-    while(infos.current_cell_pos != infos.end_cell_pos && stepRayTrace(infos)) {
-        cell_index = cellPosToIndexZorder(infos.current_cell_pos);
-        rayStep(ray_data, infos.current_cell_pos, cell_index);
+        VoxelTraversalData traversal;
+        vec3 total_light = vec3(0.);
+        switch (display_type) {
+            case 0: // AIP
+                if (AIPRayTraversal(cam_pos, ray_direction, traversal, total_light))
+                    out_color.xyz += total_light;
+                break;
+            case 1: // MIP
+                if (MIPRayTraversal(cam_pos, ray_direction, traversal, total_light))
+                    out_color.xyz += total_light;
+                break;
+            case 2: // Volumetric
+                if (volumetricRayTraversal(cam_pos, ray_direction, traversal, total_light))
+                    out_color.xyz += total_light;
+                break;
+            default: // undefined
+                out_color.xyz += vec3(1., 0., 0.);
+                break;
+        }
     }
-
-    out_color = rayColor(ray_data);
+    out_color.xyz /= float(n_samples);
 }
