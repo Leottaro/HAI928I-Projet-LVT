@@ -218,12 +218,12 @@ void EulerianFluidGrid::endStep() {
     - Some housekeeping like boundary conditions, water volume correction, ect
 */
 void EulerianFluidGrid::update(float p_delta_time) {
-    // advection(p_delta_time);
-    // integrateVelocity(p_delta_time);
-    // projection(p_delta_time);
-    // endStep();
+    advection(p_delta_time);
+    integrateVelocity(p_delta_time);
+    projection(p_delta_time);
+    endStep();
 
-    std::cout << "density as grid: " << std::endl;
+    /*std::cout << "density as grid: " << std::endl;
     for (size_t z = 0 ; z < m_size.z ; z++){
         for (size_t y = 0 ; y < m_size.y ; y++) {
             for (size_t x = 0 ; x < m_size.x ; x++) {
@@ -238,6 +238,6 @@ void EulerianFluidGrid::update(float p_delta_time) {
     for (size_t i = 0 ; i < m_density.getCellCount() ; i++){
         std::cout << m_density.getCell(i) << ", ";
     }
-    std::cout << std::endl;
+    std::cout << std::endl;*/
 
 }

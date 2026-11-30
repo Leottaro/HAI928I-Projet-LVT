@@ -7,20 +7,20 @@ QVector3D glm_to_QVector(const glm::vec3 & p_vector) {
     return QVector3D(p_vector.x, p_vector.y, p_vector.z);
 }
 
-GLScene::GLScene(QWidget *parent) : QOpenGLWidget(parent), m_grid({4, 4, 4}) {
+GLScene::GLScene(QWidget *parent) : QOpenGLWidget(parent), m_grid({32, 32, 32}) {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
 
     m_core = QSurfaceFormat::defaultFormat().profile() == QSurfaceFormat::CoreProfile;
 
-    m_update_timer.setInterval(100);
-    m_update_timer.setTimerType(Qt::PreciseTimer);
-    m_update_timer.setSingleShot(false);
-    connect(&m_update_timer, &QTimer::timeout, this, &GLScene::updateObjects);
+    // m_update_timer.setInterval(100);
+    // m_update_timer.setTimerType(Qt::PreciseTimer);
+    // m_update_timer.setSingleShot(false);
+    // connect(&m_update_timer, &QTimer::timeout, this, &GLScene::updateObjects);
     // connect(&m_update_timer, &QTimer::timeout, this, []() { std::cout << "salut" << std::endl; });
 
-    m_update_timer.start();
-    m_update_clock.restart();
+    // m_update_timer.start();
+    // m_update_clock.restart();
 
     // Initialize each cell with random density
 
@@ -78,7 +78,8 @@ void GLScene::initializeGL() {
 }
 
 void GLScene::updateObjects() {
-    const float delta_time = static_cast<float>(m_update_clock.nsecsElapsed()) * 1e-9f;
+    // const float delta_time = static_cast<float>(m_update_clock.nsecsElapsed()) * 1e-9f;
+    const float delta_time = 0.1f;
 
     if (m_camera.m_type != Camera::ControlType::FreeCam) {
         m_camera.onKeysHeld(m_pressed_keys, delta_time);
@@ -90,7 +91,7 @@ void GLScene::updateObjects() {
     glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, m_grid.getDensity().getCellCount() * sizeof(float), m_grid.getDensity().getDataVector().data());
 
     update();
-    m_update_clock.restart();
+    // m_update_clock.restart();
 }
 
 void GLScene::paintGL() {

@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <qnamespace.h>
 
 #include <QAction>
 #include <QActionGroup>
@@ -146,6 +147,11 @@ void MainWindow::buildCameraMenu() {
 
     render_menu->addSection(tr("&Elasticity"));
     // TODO:
+
+    QAction* step_button = new QAction(tr("&Step"));
+    step_button->setShortcut(QKeySequence(Qt::Key_P));
+    connect(step_button, &QAction::triggered, m_scene, &GLScene::updateObjects);
+    render_menu->addAction(step_button);
 
     // enable / disable things depending on the type
     connect(m_scene, &GLScene::camTypeChanged, this, [type_actions, pos_widget](Camera::ControlType type) {
