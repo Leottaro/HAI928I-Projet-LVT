@@ -6,8 +6,8 @@
 #include <array>
 #include <cstdint>
 #include <limits>
-#include <qpushbutton.h>
 
+#include <QPushButton>
 #include <QAction>
 #include <QActionGroup>
 #include <QDoubleSpinBox>
@@ -265,4 +265,11 @@ void MainWindow::buildGridMenu() {
     auto* reset_grid_action = new QWidgetAction(grid_menu);
     reset_grid_action->setDefaultWidget(reset_grid_widget);
     grid_menu->addAction(reset_grid_action);
+
+    grid_menu->addSection(tr("&Simulation"));
+
+    QAction* step_button = new QAction(tr("&Step"));
+    step_button->setShortcut(QKeySequence(Qt::Key_P));
+    connect(step_button, &QAction::triggered, m_scene, &GLScene::updateObjects);
+    grid_menu->addAction(step_button);
 }

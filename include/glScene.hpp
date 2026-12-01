@@ -3,7 +3,7 @@
 #include "Camera.hpp"
 #include "Grid.hpp"
 
-#include <qvectornd.h>
+#include <memory>
 
 #include <QElapsedTimer>
 #include <QEvent>
@@ -49,7 +49,7 @@ private:
     QVector3D m_sun_pos{0., 1.2, 0.};
 
     Camera m_camera;
-    FluidGrid m_grid{
+    EulerianFluidGrid m_grid{
         {64, 64, 64}
     };
     GLuint m_grid_texture{0};
@@ -66,10 +66,8 @@ public:
     DisplayType getDisplayType() { return m_display_type; }
     const QVector3D& getSunPos() const { return m_sun_pos; }
     const QVector3D& getScatteringCoefs() const { return m_scattering_coefs; }
-
     const Camera& getCamera() const { return m_camera; }
-
-    const FluidGrid& getGrid() const { return m_grid; }
+    const EulerianFluidGrid& getGrid() const { return m_grid; }
 
 protected:
     void initializeGL() override;

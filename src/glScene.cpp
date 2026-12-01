@@ -2,10 +2,15 @@
 
 #include "Grid.hpp"
 #include <GL/gl.h>
-#include <qopenglext.h>
+#include <QOpenGLContext>
+#include <QVector3D>
 
 constexpr const char *VERTEX_SHADER_FILE = "./shaders/viewport.vert";
 constexpr const char *FRAGMENT_SHADER_FILE = "./shaders/ray_traversal.frag";
+
+QVector3D glm_to_QVector(const glm::vec3 & p_vector) {
+    return QVector3D(p_vector.x, p_vector.y, p_vector.z);
+}
 
 GLScene::GLScene(QWidget *parent) : QOpenGLWidget(parent) {
     setMouseTracking(true);
@@ -13,13 +18,13 @@ GLScene::GLScene(QWidget *parent) : QOpenGLWidget(parent) {
 
     m_core = QSurfaceFormat::defaultFormat().profile() == QSurfaceFormat::CoreProfile;
 
-    m_update_timer.setInterval(0);
-    m_update_timer.setTimerType(Qt::PreciseTimer);
-    m_update_timer.setSingleShot(false);
-    connect(&m_update_timer, &QTimer::timeout, this, &GLScene::updateObjects);
+    // m_update_timer.setInterval(0);
+    // m_update_timer.setTimerType(Qt::PreciseTimer);
+    // m_update_timer.setSingleShot(false);
+    // connect(&m_update_timer, &QTimer::timeout, this, &GLScene::updateObjects);
 
-    m_update_timer.start();
-    m_update_clock.restart();
+    // m_update_timer.start();
+    // m_update_clock.restart();
 }
 
 GLScene::~GLScene() {
@@ -36,8 +41,9 @@ QSize GLScene::sizeHint() const {
 }
 
 void GLScene::updateObjects() {
-    const float delta_time = static_cast<float>(m_update_clock.nsecsElapsed()) * 1e-9f;
-    m_update_clock.restart();
+    const float delta_time = 1.e-2f;
+    // const float delta_time = static_cast<float>(m_update_clock.nsecsElapsed()) * 1e-9f;
+    // m_update_clock.restart();
 
     if (m_camera.m_type == Camera::ControlType::FreeCam) {
         m_camera.onKeysHeld(m_pressed_keys, delta_time);
@@ -47,8 +53,8 @@ void GLScene::updateObjects() {
     if (m_pressed_keys.contains(Qt::Key::Key_R)) {
         recompileShaders();
     }
-    // m_grid.update(delta_time);
-    // m_grid_updated = true;
+    m_grid.update(delta_time);
+    m_grid_updated = true;
 
     update();
 }
@@ -92,7 +98,7 @@ void GLScene::paintGL() {
 
     if (m_grid_updated) {
         f->glBindTexture(GL_TEXTURE_3D, m_grid_texture);
-        f->glTexImage3D(GL_TEXTURE_3D, 0, GL_R32F, m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z, 0, GL_RED, GL_FLOAT, m_grid.data().data());
+        f->glTexImage3D(GL_TEXTURE_3D, 0, GL_R32F, m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z, 0, GL_RED, GL_FLOAT, m_grid.getDensity().getDataVector().data());
         m_grid_updated = false;
     }
 
@@ -114,8 +120,8 @@ void GLScene::paintGL() {
 
     // Grid
     f->glUniform3ui(m_program->uniformLocation("grid_size"), m_grid.getSize()[0], m_grid.getSize()[1], m_grid.getSize()[2]);
-    m_program->setUniformValue("grid_pos", m_grid.getPos());
-    m_program->setUniformValue("grid_cell_dims", m_grid.getCellDims());
+    m_program->setUniformValue("grid_pos", glm_to_QVector(m_grid.getWorldPos()));
+    m_program->setUniformValue("grid_cell_dims", glm_to_QVector(m_grid.getWorldCellSize()));
 
     // gl_FragCoord is in framebuffer pixels, which differ from widget pixels on HiDPI screens.
     const QSizeF framebuffer = size() * devicePixelRatioF();
@@ -315,11 +321,11 @@ void GLScene::setCamElasticity(float _elasticity) {
     update();
 }
 void GLScene::resizeGrid(uint x, uint y, uint z) {
-    m_grid = FluidGrid({x, y, z});
+    m_grid = EulerianFluidGrid({x, y, z});
     m_grid_updated = true;
+    m_grid.randomizeDensity();
     // m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = 0.f; });
     // m_grid.forEachCell([](size_t, const glm::uvec3 &_pos, float &_density) { _density = _pos.x == 0 || _pos.y == 0 || _pos.z == 0; });
-    m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = static_cast<float>(rand()) / RAND_MAX; });
     // m_grid.forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) { _density = static_cast<float>(_pos.y) / (y+1); });
     // m_grid.forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) {
     //     float base_density = static_cast<float>(_pos.y+1) / y;
