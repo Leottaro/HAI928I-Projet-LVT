@@ -98,6 +98,7 @@ private:
 public slots:
     void updateObjects();
     bool recompileShaders();
+    void sendSignals() const;
 
     void setSamples(int _samples);
     void setDisplayType(DisplayType _type);
@@ -110,7 +111,7 @@ public slots:
     void cycleCamType();
     void setCamPos(const QVector3D& _cam_pos);
     void setCamPosAxis(uint8_t axis, double v);
-    void setCamFovyDegrees(float _fovy);
+    void setCamFovy(float _fovy);
     void setCamNearFar(const QVector2D& _near_far);
     void setCamRotationSpeed(float _rotation_speed);
     void setCamFreeCamSpeed(float _free_cam_speed);
@@ -125,23 +126,23 @@ public slots:
     void setCustomDeltaTime(float _delta_time);
 
 signals:
-    void samplesChanged(int _samples);
-    void displayTypeChanged(DisplayType _type);
-    void scatteringCoefsChanged(const QVector3D& _scattering_coefs);
-    void sunPosChanged(const QVector3D& _sun_pos);
+    void samplesChanged(int _samples) const;
+    void displayTypeChanged(DisplayType _type) const;
+    void scatteringCoefsChanged(const QVector3D& _scattering_coefs) const;
+    void sunPosChanged(const QVector3D& _sun_pos) const;
 
-    void camTypeChanged(Camera::ControlType _type);
-    void camPosChanged(const QVector3D& _cam_pos);
-    void camFovyChanged(float _fovy);
-    void camNearFarChanged(const QVector2D& _near_far);
-    void camRotationSpeedChanged(float _rotation_speed);
-    void camFreeSpeedChanged(float _free_cam_speed);
-    void camDistanceToCenterChanged(float _distance_to_center);
-    void camZoomRateChanged(float _zoom_rate);
-    void camZoomRangeChanged(const QVector2D& _zoom_range);
-    void camElasticityChanged(float _elasticity);
+    void camTypeChanged(Camera::ControlType _type) const;
+    void camPosChanged(const QVector3D& _cam_pos) const;
+    void camFovyChanged(float _fovy) const;
+    void camNearFarChanged(const QVector2D& _near_far) const;
+    void camRotationSpeedChanged(float _rotation_speed) const;
+    void camFreeSpeedChanged(float _free_cam_speed) const;
+    void camDistanceToCenterChanged(float _distance_to_center) const;
+    void camZoomRateChanged(float _zoom_rate) const;
+    void camZoomRangeChanged(const QVector2D& _zoom_range) const;
+    void camElasticityChanged(float _elasticity) const;
 
-    void gridSizeChanged(uint x, uint y, uint z);
-    void updateLoopEnabledChanged(bool _enabled);
-    void customDeltaTimeChanged(float _delta_time);
+    void gridSizeChanged(const glm::uvec3&) const;
+    void updateLoopEnabledChanged(bool _enabled) const;
+    void customDeltaTimeChanged(float _delta_time) const;
 };

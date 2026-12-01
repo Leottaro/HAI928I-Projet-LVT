@@ -273,8 +273,8 @@ void GLScene::setCamPosAxis(uint8_t axis, double v) {
     emit camPosChanged(m_camera.m_cam_pos);
     update();
 }
-void GLScene::setCamFovyDegrees(float _fovy) {
-    m_camera.m_fovy = glm::radians(_fovy);
+void GLScene::setCamFovy(float _fovy) {
+    m_camera.m_fovy = _fovy;
     m_camera.refresh();
     emit camFovyChanged(m_camera.m_fovy);
     update();
@@ -325,7 +325,7 @@ void GLScene::setGridsize(uint x, uint y, uint z) {
     m_grid = EulerianFluidGrid(x, y, z);
     m_grid_updated = true;
     m_grid.randomizeDensity();
-    emit gridSizeChanged(x, y, z);
+    emit gridSizeChanged(m_grid.getSize());
     // m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = 0.f; });
     // m_grid.forEachCell([](size_t, const glm::uvec3 &_pos, float &_density) { _density = _pos.x == 0 || _pos.y == 0 || _pos.z == 0; });
     // m_grid.forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) { _density = static_cast<float>(_pos.y) / (y+1); });
@@ -349,4 +349,26 @@ void GLScene::setUpdateLoopEnabled(bool _enabled) {
 void GLScene::setCustomDeltaTime(float _delta_time) {
     m_custom_delta_time = _delta_time;
     emit customDeltaTimeChanged(_delta_time);
+}
+
+void GLScene::sendSignals() const {
+    emit samplesChanged(m_samples);
+    emit displayTypeChanged(m_display_type);
+    emit scatteringCoefsChanged(m_scattering_coefs);
+    emit sunPosChanged(m_sun_pos);
+    
+    emit camTypeChanged(m_camera.m_type);
+    emit camPosChanged(m_camera.m_cam_pos);
+    emit camFovyChanged(m_camera.m_fovy);
+    emit camNearFarChanged(m_camera.m_near_far);
+    emit camRotationSpeedChanged(m_camera.m_rotation_speed);
+    emit camFreeSpeedChanged(m_camera.m_free_cam_speed);
+    emit camDistanceToCenterChanged(m_camera.m_distance_to_center);
+    emit camZoomRateChanged(m_camera.m_zoom_rate);
+    emit camZoomRangeChanged(m_camera.m_zoom_range);
+    emit camElasticityChanged(m_camera.m_elasticity);
+    
+    emit gridSizeChanged(m_grid.getSize());
+    emit updateLoopEnabledChanged(m_update_loop_enabled);
+    emit customDeltaTimeChanged(m_custom_delta_time);
 }
