@@ -68,6 +68,8 @@ void MainWindow::buildRenderMenu() {
     }
     render_menu->addActions(type_group->actions());
 
+    // TODO: toggle interpolate densities: texture GL_NEAREST <-> GL_LINEAR
+
     render_menu->addSection(tr("&Fluid Scattering Coefs"));
 
     QWidget* scattering_widget = new QWidget(render_menu);
@@ -250,23 +252,24 @@ void MainWindow::buildGridMenu() {
     size_coords_action->setDefaultWidget(size_coords_widget);
     grid_menu->addAction(size_coords_action);
 
-    
-    // TODO: toggle interpolate densities: texture GL_NEAREST <-> GL_LINEAR
-    
-    // TODO: toggle update loop
-
-    // TODO: viscosity, color, etc...
-
     QWidget* reset_grid_widget = new QWidget(grid_menu);
     QFormLayout* reset_grid_layout = new QFormLayout(reset_grid_widget);
     QPushButton* reset_grid_button = new QPushButton("Reset Grid");
-    connect(reset_grid_button, &QPushButton::pressed, this, [this, size_axis]() { this->m_scene->resizeGrid(size_axis[0]->value(), size_axis[1]->value(), size_axis[2]->value()); });
+    connect(reset_grid_button, &QPushButton::pressed, this, [this, size_axis]() { this->m_scene->setGridsize(size_axis[0]->value(), size_axis[1]->value(), size_axis[2]->value()); });
     reset_grid_layout->addRow(tr("&Reset Grid:"), reset_grid_button);
     auto* reset_grid_action = new QWidgetAction(grid_menu);
     reset_grid_action->setDefaultWidget(reset_grid_widget);
     grid_menu->addAction(reset_grid_action);
-
+    
     grid_menu->addSection(tr("&Simulation"));
+
+    // TODO: viscosity, etc...
+    
+    QAction* update_loop_button = new QAction(m_scene->getUpdateLoopEnabled() ? tr("&Disable update loop") : tr("&Enable update loop"));
+    connect(update_loop_button, &QAction::triggered, m_scene, [this, update_loop_button](){
+        update_loop_button->setText(m_scene->toggleUpdateLoop() ? tr("&Disable update loop") : tr("&Enable update loop"));
+    });
+    grid_menu->addAction(update_loop_button);
 
     QAction* step_button = new QAction(tr("&Step"));
     step_button->setShortcut(QKeySequence(Qt::Key_P));

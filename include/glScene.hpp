@@ -32,6 +32,8 @@ private:
     bool m_core{false};
     QMetaObject::Connection m_cleanup_connection;
 
+    bool m_update_loop_enabled{false};
+    float m_custom_delta_time{1.e-2f};
     QTimer m_update_timer;
     QElapsedTimer m_update_clock;
 
@@ -66,8 +68,12 @@ public:
     DisplayType getDisplayType() { return m_display_type; }
     const QVector3D& getSunPos() const { return m_sun_pos; }
     const QVector3D& getScatteringCoefs() const { return m_scattering_coefs; }
+    
     const Camera& getCamera() const { return m_camera; }
+
     const EulerianFluidGrid& getGrid() const { return m_grid; }
+    bool getUpdateLoopEnabled() const { return m_update_loop_enabled; }
+    float getCustomDeltaTime() const { return m_custom_delta_time; }
 
 protected:
     void initializeGL() override;
@@ -113,7 +119,10 @@ public slots:
     void setCamZoomRange(const QVector2D& _zoom_range);
     void setCamElasticity(float _elasticity);
 
-    void resizeGrid(uint x, uint y, uint z);
+    void setGridsize(uint x, uint y, uint z);
+    void setUpdateLoopEnabled(bool _enabled);
+    bool toggleUpdateLoop() { setUpdateLoopEnabled(!m_update_loop_enabled); return m_update_loop_enabled; }
+    void setCustomDeltaTime(float _delta_time);
 
 signals:
     void samplesChanged(int _samples);
@@ -131,4 +140,8 @@ signals:
     void camZoomRateChanged(float _zoom_rate);
     void camZoomRangeChanged(const QVector2D& _zoom_range);
     void camElasticityChanged(float _elasticity);
+
+    void gridSizeChanged(uint x, uint y, uint z);
+    void updateLoopEnabledChanged(bool _enabled);
+    void customDeltaTimeChanged(float _delta_time);
 };

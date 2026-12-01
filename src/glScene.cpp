@@ -18,13 +18,12 @@ GLScene::GLScene(QWidget *parent) : QOpenGLWidget(parent) {
 
     m_core = QSurfaceFormat::defaultFormat().profile() == QSurfaceFormat::CoreProfile;
 
-    // m_update_timer.setInterval(0);
-    // m_update_timer.setTimerType(Qt::PreciseTimer);
-    // m_update_timer.setSingleShot(false);
-    // connect(&m_update_timer, &QTimer::timeout, this, &GLScene::updateObjects);
+    m_update_timer.setInterval(0);
+    m_update_timer.setTimerType(Qt::PreciseTimer);
+    m_update_timer.setSingleShot(false);
+    connect(&m_update_timer, &QTimer::timeout, this, &GLScene::updateObjects);
 
-    // m_update_timer.start();
-    // m_update_clock.restart();
+    setUpdateLoopEnabled(m_update_loop_enabled);
 }
 
 GLScene::~GLScene() {
@@ -41,9 +40,11 @@ QSize GLScene::sizeHint() const {
 }
 
 void GLScene::updateObjects() {
-    const float delta_time = 1.e-2f;
-    // const float delta_time = static_cast<float>(m_update_clock.nsecsElapsed()) * 1e-9f;
-    // m_update_clock.restart();
+    const float delta_time = m_update_loop_enabled ? static_cast<float>(m_update_clock.nsecsElapsed()) * 1e-9f
+                                                   : m_custom_delta_time;
+    if (m_update_loop_enabled) {
+        m_update_clock.restart();
+    }
 
     if (m_camera.m_type == Camera::ControlType::FreeCam) {
         m_camera.onKeysHeld(m_pressed_keys, delta_time);
@@ -88,7 +89,7 @@ void GLScene::initializeGL() {
     f->glTexParameterf(GL_TEXTURE_3D, GL_TEXTURE_MIN_LOD, 0.f);
     f->glTexParameterf(GL_TEXTURE_3D, GL_TEXTURE_MAX_LOD, 0.f);
 
-    resizeGrid(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
+    setGridsize(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
 
     m_program->release();
 }
@@ -320,10 +321,11 @@ void GLScene::setCamElasticity(float _elasticity) {
     emit camElasticityChanged(m_camera.m_elasticity);
     update();
 }
-void GLScene::resizeGrid(uint x, uint y, uint z) {
-    m_grid = EulerianFluidGrid({x, y, z});
+void GLScene::setGridsize(uint x, uint y, uint z) {
+    m_grid = EulerianFluidGrid(x, y, z);
     m_grid_updated = true;
     m_grid.randomizeDensity();
+    emit gridSizeChanged(x, y, z);
     // m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = 0.f; });
     // m_grid.forEachCell([](size_t, const glm::uvec3 &_pos, float &_density) { _density = _pos.x == 0 || _pos.y == 0 || _pos.z == 0; });
     // m_grid.forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) { _density = static_cast<float>(_pos.y) / (y+1); });
@@ -332,4 +334,19 @@ void GLScene::resizeGrid(uint x, uint y, uint z) {
     //     float random_factor = static_cast<float>(rand()) / RAND_MAX;
     //     _density = std::clamp(base_density + 0.25f * (random_factor - 0.5f), 0.f, 1.f);
     //  });
+}
+void GLScene::setUpdateLoopEnabled(bool _enabled) {
+    m_update_loop_enabled = _enabled;
+    if (m_update_loop_enabled) {
+        m_update_timer.start();
+        m_update_clock.restart();
+    } else {
+        m_update_timer.stop();
+    }
+    emit updateLoopEnabledChanged(m_camera.m_elasticity);
+    update();
+}
+void GLScene::setCustomDeltaTime(float _delta_time) {
+    m_custom_delta_time = _delta_time;
+    emit customDeltaTimeChanged(_delta_time);
 }

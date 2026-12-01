@@ -222,7 +222,7 @@ public:
     //
 
     EulerianFluidGrid(const glm::uvec3& p_size):
-        m_size(p_size),
+    m_size(p_size),
         m_world_pos({-0.5f, -0.5f, -0.5f}),
         m_world_cell_size(1.f / p_size.x, 1.f / p_size.y, 1.f / p_size.z),
         m_density(p_size, 0.f),
@@ -232,6 +232,8 @@ public:
         m_velocity_z(p_size - glm::uvec3(0, 0, 1), 0.f),
         m_fluid(p_size, true)
         {}
+    EulerianFluidGrid(uint p_size_x, uint p_size_y, uint p_size_z) : EulerianFluidGrid(glm::uvec3{p_size_x, p_size_y, p_size_z}) {}
+    EulerianFluidGrid(uint p_size) : EulerianFluidGrid(glm::uvec3{p_size, p_size, p_size}) {}
 
     // EulerianFluidGrid(){}
 
@@ -247,6 +249,14 @@ public:
 
     inline GridBase<float> & getDensity() {
         return m_density;
+    }
+
+    inline const GridBase<float> & getPressure() const {
+        return m_pressure;
+    }
+
+    inline GridBase<float> & getPressure() {
+        return m_pressure;
     }
 
     inline glm::ivec3 getSize() const {
