@@ -33,7 +33,7 @@ private:
     QMetaObject::Connection m_cleanup_connection;
 
     bool m_update_loop_enabled{false};
-    float m_custom_delta_time{1.e-2f};
+    float m_custom_delta_time{1.f / 60.f};
     QTimer m_update_timer;
     QElapsedTimer m_update_clock;
 
@@ -68,7 +68,7 @@ public:
     DisplayType getDisplayType() { return m_display_type; }
     const QVector3D& getSunPos() const { return m_sun_pos; }
     const QVector3D& getScatteringCoefs() const { return m_scattering_coefs; }
-    
+
     const Camera& getCamera() const { return m_camera; }
 
     const EulerianFluidGrid& getGrid() const { return m_grid; }
@@ -97,6 +97,8 @@ private:
 
 public slots:
     void updateObjects();
+    void updateGrid(float _delta_time);
+    void updateGrid() { updateGrid(m_custom_delta_time); }
     bool recompileShaders();
     void sendSignals() const;
 

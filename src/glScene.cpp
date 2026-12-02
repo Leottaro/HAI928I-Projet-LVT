@@ -44,9 +44,7 @@ QSize GLScene::sizeHint() const {
 void GLScene::updateObjects() {
     const float delta_time = m_update_loop_enabled ? static_cast<float>(m_update_clock.nsecsElapsed()) * 1e-9f
                                                    : m_custom_delta_time;
-    if (m_update_loop_enabled) {
-        m_update_clock.restart();
-    }
+    m_update_clock.restart();
 
     if (m_camera.m_type == Camera::ControlType::FreeCam) {
         m_camera.onKeysHeld(m_pressed_keys, delta_time);
@@ -57,10 +55,15 @@ void GLScene::updateObjects() {
         recompileShaders();
     }
     if (m_update_loop_enabled) {
-        m_grid.update(delta_time);
-        m_grid_updated = true;
+        updateGrid(delta_time);
     }
 
+    update();
+}
+
+void GLScene::updateGrid(float _delta_time) {
+    m_grid.update(_delta_time);
+    m_grid_updated = true;
     update();
 }
 

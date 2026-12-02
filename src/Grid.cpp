@@ -1,8 +1,8 @@
 #include "Grid.hpp"
 #include <iostream>
 
-const float GRAVITY = -9.81;  // Gravity, in m.s-1
 
+const float GRAVITY = -9.81;  // Gravity, in m.s-1
 
 
 
@@ -98,10 +98,23 @@ void EulerianFluidGrid::advection(float p_delta_time) {
 
 
 void EulerianFluidGrid::integrateVelocity(float p_delta_time) {
-    m_velocity_y.forEachCell(
-        [p_delta_time](float & p_velocity){
+    // m_velocity_y.forEachCell(
+    //     [p_delta_time](float & p_velocity){
+    //         float acceleration = 0.f;  // in m.s-2
+    //         acceleration += GRAVITY;
+    //         p_velocity += acceleration * p_delta_time;
+    //     }
+    // );
+
+    // Some turbines
+    m_velocity_x.forEachCell(
+        [p_delta_time](const glm::uvec3 & p_cell, float & p_velocity) {
+            if (p_cell.x != 32 or p_cell.y != 32 or p_cell.z != 32){
+                return;
+            }
+
             float acceleration = 0.f;  // in m.s-2
-            acceleration += GRAVITY;
+            acceleration += 1000.f;
             p_velocity += acceleration * p_delta_time;
         }
     );

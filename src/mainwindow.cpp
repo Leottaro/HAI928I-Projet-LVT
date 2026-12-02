@@ -245,6 +245,6 @@ void MainWindow::buildGridMenu() {
 
     QAction* step_button = new QAction(tr("&Step"));
     step_button->setShortcut(QKeySequence(Qt::Key_P));
-    connect(step_button, &QAction::triggered, m_scene, &GLScene::updateObjects);
+    connect(step_button, &QAction::triggered, m_scene, [this]() { m_scene->updateGrid(); });
     grid_menu->addAction(step_button);
 }
