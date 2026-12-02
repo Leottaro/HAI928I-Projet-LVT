@@ -22,8 +22,10 @@ GLScene::GLScene(QWidget *parent) : QOpenGLWidget(parent) {
     m_update_timer.setTimerType(Qt::PreciseTimer);
     m_update_timer.setSingleShot(false);
     connect(&m_update_timer, &QTimer::timeout, this, &GLScene::updateObjects);
-
+    
     setUpdateLoopEnabled(m_update_loop_enabled);
+    m_update_timer.start();
+    m_update_clock.restart();
 }
 
 GLScene::~GLScene() {
@@ -54,8 +56,10 @@ void GLScene::updateObjects() {
     if (m_pressed_keys.contains(Qt::Key::Key_R)) {
         recompileShaders();
     }
-    m_grid.update(delta_time);
-    m_grid_updated = true;
+    if (m_update_loop_enabled) {
+        m_grid.update(delta_time);
+        m_grid_updated = true;
+    }
 
     update();
 }
@@ -337,12 +341,6 @@ void GLScene::setGridsize(uint x, uint y, uint z) {
 }
 void GLScene::setUpdateLoopEnabled(bool _enabled) {
     m_update_loop_enabled = _enabled;
-    if (m_update_loop_enabled) {
-        m_update_timer.start();
-        m_update_clock.restart();
-    } else {
-        m_update_timer.stop();
-    }
     emit updateLoopEnabledChanged(m_camera.m_elasticity);
     update();
 }

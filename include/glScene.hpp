@@ -20,9 +20,9 @@
 #include <QWheelEvent>
 #include <QWidget>
 
-enum class DisplayType: uint { AIP, MIP, Volumetric, __COUNT };
+enum class DisplayType: uint { AIP, MIP, TotalDensity, Volumetric, __COUNT };
 inline static constexpr uint NB_DISPLAY_TYPE{static_cast<uint>(DisplayType::__COUNT)};
-inline static constexpr std::array<const char*, NB_DISPLAY_TYPE> DISPLAY_TYPES_STR{"AIP", "MIP", "Volumetric"};
+inline static constexpr std::array<const char*, NB_DISPLAY_TYPE> DISPLAY_TYPES_STR{"AIP", "MIP", "TotalDensity", "Volumetric"};
 
 class GLScene : public QOpenGLWidget,
                 protected QOpenGLExtraFunctions {
