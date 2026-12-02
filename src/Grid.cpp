@@ -167,6 +167,7 @@ float EulerianFluidGrid::getCellAverageSurroundingPressure(const glm::uvec3 & p_
 void EulerianFluidGrid::pressureSolverStep(const float p_delta_time) {
     m_pressure.forEachCell(
         [&](const glm::uvec3 & cell_pos, float & pressure) {
+            // TODO : do not divide by 6 but by the number of solid voxels
             pressure = getCellAverageSurroundingPressure(cell_pos) - m_world_cell_size.x * getCellDivergence(cell_pos) / (6.f * p_delta_time);
         }
     );
