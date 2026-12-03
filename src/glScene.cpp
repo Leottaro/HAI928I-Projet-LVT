@@ -159,11 +159,13 @@ void GLScene::paintGL() {
     m_compute_program->setUniformValue("grid_pos", glm_to_QVector(m_grid.getWorldPos()));
     m_compute_program->setUniformValue("grid_cell_dims", glm_to_QVector(m_grid.getWorldCellSize()));
 
-    // Compute - densities to sun
-    f->glUniform1ui(m_compute_program->uniformLocation("cache_densities_to_sun"), 1u);
-    f->glBindImageTexture(2, m_densities_to_sun_texture->textureId(), 0, GL_TRUE, 0, GL_WRITE_ONLY, GL_R32F);
-    f->glDispatchCompute((m_grid.getSize().x + 8) / 8, (m_grid.getSize().y + 8) / 8, m_grid.getSize().z + 1);
-    f->glMemoryBarrier(GL_ALL_BARRIER_BITS);
+    if (m_display_type == DisplayType::Volumetric) {
+        // Compute - densities to sun
+        f->glUniform1ui(m_compute_program->uniformLocation("cache_densities_to_sun"), 1u);
+        f->glBindImageTexture(2, m_densities_to_sun_texture->textureId(), 0, GL_TRUE, 0, GL_WRITE_ONLY, GL_R32F);
+        f->glDispatchCompute((m_grid.getSize().x + 8) / 8, (m_grid.getSize().y + 8) / 8, m_grid.getSize().z + 1);
+        f->glMemoryBarrier(GL_ALL_BARRIER_BITS);
+    }
 
     // Compute - render volume
     f->glUniform1ui(m_compute_program->uniformLocation("cache_densities_to_sun"), 0u);
