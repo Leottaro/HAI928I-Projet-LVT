@@ -56,8 +56,9 @@ private:
     EulerianFluidGrid m_grid{
         {64, 64, 64}
     };
-    QOpenGLTexture* m_grid_densities_texture;
     QOpenGLTexture* m_output_texture;
+    QOpenGLTexture* m_grid_densities_texture;
+    QOpenGLTexture* m_densities_to_sun_texture;
     bool m_grid_updated{true};
 
 public:

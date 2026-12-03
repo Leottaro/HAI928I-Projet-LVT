@@ -78,8 +78,9 @@ void GLScene::initializeGL() {
     if (!recompileShaders())
         close();
 
-    m_grid_densities_texture = new QOpenGLTexture(QOpenGLTexture::Target3D);
     m_output_texture = new QOpenGLTexture(QOpenGLTexture::Target2D);
+    m_grid_densities_texture = new QOpenGLTexture(QOpenGLTexture::Target3D);
+    m_densities_to_sun_texture = new QOpenGLTexture(QOpenGLTexture::Target3D);
 
     setGridsize(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
     resizeGL(size().width(), size().height());
@@ -94,15 +95,24 @@ void GLScene::uploadGridTexture() {
 void GLScene::recreateGridTexture() {
     if (m_grid_densities_texture->isCreated())
         m_grid_densities_texture->destroy();
-
     m_grid_densities_texture->create();
     m_grid_densities_texture->setFormat(QOpenGLTexture::R32F);
     m_grid_densities_texture->setSize(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
     m_grid_densities_texture->setMipLevels(1);
     m_grid_densities_texture->allocateStorage();
-
     m_grid_densities_texture->setMinMagFilters(QOpenGLTexture::Linear, QOpenGLTexture::Linear);
     m_grid_densities_texture->setWrapMode(QOpenGLTexture::MirroredRepeat);
+
+    if (m_densities_to_sun_texture->isCreated())
+        m_densities_to_sun_texture->destroy();
+    m_densities_to_sun_texture->create();
+    m_densities_to_sun_texture->setFormat(QOpenGLTexture::R32F);
+    m_densities_to_sun_texture->setSize(m_grid.getSize().x + 1, m_grid.getSize().y + 1, m_grid.getSize().z + 1);
+    m_densities_to_sun_texture->setMipLevels(1);
+    m_densities_to_sun_texture->allocateStorage();
+    m_densities_to_sun_texture->setMinMagFilters(QOpenGLTexture::Linear, QOpenGLTexture::Linear);
+    m_densities_to_sun_texture->setWrapMode(QOpenGLTexture::MirroredRepeat);
+
     uploadGridTexture();
 }
 
@@ -111,7 +121,7 @@ void GLScene::recreateOutputTexture(int w, int h) {
         m_output_texture->destroy();
 
     m_output_texture->create();
-    m_output_texture->setFormat(QOpenGLTexture::TextureFormat::RGBA32F);
+    m_output_texture->setFormat(QOpenGLTexture::TextureFormat::RGBA8_UNorm);
     m_output_texture->setSize(w, h);
     m_output_texture->setMipLevels(1);
     m_output_texture->allocateStorage();
@@ -133,7 +143,7 @@ void GLScene::paintGL() {
     m_compute_program->bind();
 
     // Compute - Uniforms
-    f->glBindImageTexture(0, m_output_texture->textureId(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
+    f->glBindImageTexture(0, m_output_texture->textureId(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
     f->glUniform1ui(m_compute_program->uniformLocation("n_samples"), m_samples);
     f->glUniform1ui(m_compute_program->uniformLocation("display_type"), static_cast<uint>(m_display_type));
     m_compute_program->setUniformValue("scattering_coefs", m_scattering_coefs);
@@ -149,8 +159,15 @@ void GLScene::paintGL() {
     m_compute_program->setUniformValue("grid_pos", glm_to_QVector(m_grid.getWorldPos()));
     m_compute_program->setUniformValue("grid_cell_dims", glm_to_QVector(m_grid.getWorldCellSize()));
 
+    // Compute - densities to sun
+    f->glUniform1ui(m_compute_program->uniformLocation("cache_densities_to_sun"), 1u);
+    f->glBindImageTexture(2, m_densities_to_sun_texture->textureId(), 0, GL_TRUE, 0, GL_WRITE_ONLY, GL_R32F);
+    f->glDispatchCompute((m_grid.getSize().x + 8) / 8, (m_grid.getSize().y + 8) / 8, m_grid.getSize().z + 1);
+    f->glMemoryBarrier(GL_ALL_BARRIER_BITS);
+
     // Compute - render volume
     f->glUniform1ui(m_compute_program->uniformLocation("cache_densities_to_sun"), 0u);
+    m_densities_to_sun_texture->bind(3);
     f->glDispatchCompute((m_output_texture->width() + 7) / 8, (m_output_texture->height() + 7) / 8, 1);
     f->glMemoryBarrier(GL_ALL_BARRIER_BITS);
 

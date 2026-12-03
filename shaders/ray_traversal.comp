@@ -6,7 +6,7 @@
 
 const float FLT_MAX = 3.40282347e38f;
 
-layout(location = 0, binding = 0, rgba32f) writeonly uniform image2D output_texture;
+layout(location = 0, binding = 0, rgba8) writeonly uniform image2D output_texture;
 uniform uint n_samples; // TODO: fix multi sampling
 uniform uint display_type; // 0 = CamAIP, 1 = CamMIP, 2 = TotalDensity, 3 = Volumetric
 uniform vec3 scattering_coefs;
@@ -163,7 +163,14 @@ float sampleDensityGridRelative(vec3 p) {
     return texture(grid_densities, p / vec3(grid_size)).r;
 }
 float sampleDensity(vec3 p) {
-    return sampleDensityGridRelative((p - grid_pos) / grid_cell_dims).r;
+    return sampleDensityGridRelative((p - grid_pos) / grid_cell_dims);
+}
+
+float sampleSunTotalDensityRelative(vec3 p) {
+    return texture(cached_densities_to_sun, (p + 0.5) / vec3(grid_size + 1)).r;
+}
+float sampleSunTotalDensity(vec3 p) {
+    return sampleSunTotalDensityRelative((p - grid_pos) / grid_cell_dims);
 }
 
 float AIPRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
@@ -226,15 +233,13 @@ vec4 volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTrav
     // en sah
     vec3 p_in = traversal.origin + traversal.t_in * traversal.dir;
     float view_ray_density_in = sampleDensity(p_in);
-    // vec3 sun_ray_transmitance_in = exp(-scattering_coefs * texture(grid_baked_densities_to_sun, (p_in - grid_pos) / grid_cell_dims).r);
-    vec3 sun_ray_transmitance_in = exp(-scattering_coefs * TotalDensityRayTraversal(p_in, normalize(sun_pos-p_in)));
+    vec3 sun_ray_transmitance_in = exp(-scattering_coefs * sampleSunTotalDensity(p_in));
     do {
         float step_len = traversal.t_out - traversal.t_in;
         vec3 p_out = traversal.origin + traversal.t_out * traversal.dir;
 
         float view_ray_density_out = sampleDensity(p_out);
-        // vec3 sun_ray_transmitance_out = exp(-scattering_coefs * texture(grid_baked_densities_to_sun, (p_in - grid_pos) / grid_cell_dims).r);
-        vec3 sun_ray_transmitance_out = exp(-scattering_coefs * TotalDensityRayTraversal(p_out, normalize(sun_pos-p_out)));
+        vec3 sun_ray_transmitance_out = exp(-scattering_coefs * sampleSunTotalDensity(p_out));
 
         // On suppose la densité in -> out linéaire. Dans ce cas, ∫_ti^to density dt = dt*ti + dt*0.5*(to-ti) = dt*0.5*(i+o)
         float step_density = 0.5 * step_len * (view_ray_density_in + view_ray_density_out);
