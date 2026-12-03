@@ -5,6 +5,7 @@
 
 #include <memory>
 
+#include <QOpenGLTexture>
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QKeyEvent>
@@ -42,7 +43,8 @@ private:
     // Free-cam: keys currently held + a timer that moves the camera while any is down.
     QSet<int> m_pressed_keys;
 
-    std::unique_ptr<QOpenGLShaderProgram> m_program;
+    std::unique_ptr<QOpenGLShaderProgram> m_compute_program;
+    std::unique_ptr<QOpenGLShaderProgram> m_display_program;
     QOpenGLVertexArrayObject m_vao;
 
     uint m_samples{1u};
@@ -54,7 +56,8 @@ private:
     EulerianFluidGrid m_grid{
         {64, 64, 64}
     };
-    GLuint m_grid_texture{0};
+    QOpenGLTexture * m_grid_densities_texture;
+    QOpenGLTexture * m_output_texture;
     bool m_grid_updated{true};
 
 public:
@@ -93,7 +96,9 @@ protected:
 
 private:
     void cleanupGL();
-    void uploadGrid();
+    void uploadGridTexture();
+    void recreateGridTexture();
+    void recreateOutputTexture(int w, int h);
 
 public slots:
     void updateObjects();
