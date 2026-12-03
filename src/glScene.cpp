@@ -4,8 +4,8 @@
 
 #include <vector>
 
-#include <QOpenGLTexture>
 #include <QOpenGLContext>
+#include <QOpenGLTexture>
 #include <QVector3D>
 
 constexpr const char *COMPUTE_SHADER_FILE = "./shaders/ray_traversal.comp";
@@ -111,7 +111,7 @@ void GLScene::recreateOutputTexture(int w, int h) {
         m_output_texture->destroy();
 
     m_output_texture->create();
-    m_output_texture->setFormat(QOpenGLTexture::RGBA32F);
+    m_output_texture->setFormat(QOpenGLTexture::TextureFormat::RGBA32F);
     m_output_texture->setSize(w, h);
     m_output_texture->setMipLevels(1);
     m_output_texture->allocateStorage();
@@ -124,15 +124,14 @@ void GLScene::paintGL() {
     QOpenGLExtraFunctions *f = QOpenGLContext::currentContext()->extraFunctions();
 
     f->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    recreateOutputTexture(size().width(), size().height());
 
     if (m_grid_updated) {
         uploadGridTexture();
         m_grid_updated = false;
     }
-    
+
     m_compute_program->bind();
-    
+
     // Compute - Uniforms
     f->glBindImageTexture(0, m_output_texture->textureId(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
     f->glUniform1ui(m_compute_program->uniformLocation("n_samples"), m_samples);
@@ -144,16 +143,15 @@ void GLScene::paintGL() {
     m_compute_program->setUniformValue("cam_pos", m_camera.getCamPos());
     m_compute_program->setUniformValue("viewproj_inverse", (m_camera.getProjection() * m_camera.getView()).inverted());
     m_compute_program->setUniformValue("inv_screen", QVector2D{static_cast<float>(1. / size().width()), static_cast<float>(1. / size().height())});
-    
+
     m_grid_densities_texture->bind(1);
     f->glUniform3ui(m_compute_program->uniformLocation("grid_size"), m_grid.getSize()[0], m_grid.getSize()[1], m_grid.getSize()[2]);
     m_compute_program->setUniformValue("grid_pos", glm_to_QVector(m_grid.getWorldPos()));
     m_compute_program->setUniformValue("grid_cell_dims", glm_to_QVector(m_grid.getWorldCellSize()));
 
     // Compute - render volume
-    f->glUniform1ui(m_compute_program->uniformLocation("bake_densities_to_sun"), 0u);
-    // m_output_texture->setData(QOpenGLTexture::PixelFormat::Red, QOpenGLTexture::PixelType::Float32, );
-    f->glDispatchCompute((m_output_texture->width() + 7) / 8, (m_output_texture->height() + 7) / 8, (m_samples + 7) / 8);
+    f->glUniform1ui(m_compute_program->uniformLocation("cache_densities_to_sun"), 0u);
+    f->glDispatchCompute((m_output_texture->width() + 7) / 8, (m_output_texture->height() + 7) / 8, 1);
     f->glMemoryBarrier(GL_ALL_BARRIER_BITS);
 
     m_compute_program->release();
@@ -218,7 +216,7 @@ void GLScene::keyReleaseEvent(QKeyEvent *_event) {
 }
 
 void GLScene::focusInEvent(QFocusEvent *) {
-    if (!isValid()) 
+    if (!isValid())
         return;
     makeCurrent();
     recompileShaders();
@@ -381,7 +379,7 @@ void GLScene::setGridsize(uint x, uint y, uint z) {
     //     float random_factor = static_cast<float>(rand()) / RAND_MAX;
     //     _density = std::clamp(base_density + 0.25f * (random_factor - 0.5f), 0.f, 1.f);
     //  });
-    
+
     recreateGridTexture();
     emit gridSizeChanged(m_grid.getSize());
 }

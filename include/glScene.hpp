@@ -5,7 +5,6 @@
 
 #include <memory>
 
-#include <QOpenGLTexture>
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QKeyEvent>
@@ -13,6 +12,7 @@
 #include <QMouseEvent>
 #include <QOpenGLExtraFunctions>
 #include <QOpenGLShaderProgram>
+#include <QOpenGLTexture>
 #include <QOpenGLVertexArrayObject>
 #include <QOpenGLWidget>
 #include <QTimer>
@@ -21,7 +21,7 @@
 #include <QWheelEvent>
 #include <QWidget>
 
-enum class DisplayType: uint { AIP, MIP, TotalDensity, Volumetric, __COUNT };
+enum class DisplayType : uint { AIP, MIP, TotalDensity, Volumetric, __COUNT };
 inline static constexpr uint NB_DISPLAY_TYPE{static_cast<uint>(DisplayType::__COUNT)};
 inline static constexpr std::array<const char*, NB_DISPLAY_TYPE> DISPLAY_TYPES_STR{"AIP", "MIP", "TotalDensity", "Volumetric"};
 
@@ -56,8 +56,8 @@ private:
     EulerianFluidGrid m_grid{
         {64, 64, 64}
     };
-    QOpenGLTexture * m_grid_densities_texture;
-    QOpenGLTexture * m_output_texture;
+    QOpenGLTexture* m_grid_densities_texture;
+    QOpenGLTexture* m_output_texture;
     bool m_grid_updated{true};
 
 public:
@@ -71,7 +71,7 @@ public:
     DisplayType getDisplayType() { return m_display_type; }
     const QVector3D& getSunPos() const { return m_sun_pos; }
     const QVector3D& getScatteringCoefs() const { return m_scattering_coefs; }
-    
+
     const Camera& getCamera() const { return m_camera; }
 
     const EulerianFluidGrid& getGrid() const { return m_grid; }
@@ -127,7 +127,10 @@ public slots:
 
     void setGridsize(uint x, uint y, uint z);
     void setUpdateLoopEnabled(bool _enabled);
-    bool toggleUpdateLoop() { setUpdateLoopEnabled(!m_update_loop_enabled); return m_update_loop_enabled; }
+    bool toggleUpdateLoop() {
+        setUpdateLoopEnabled(!m_update_loop_enabled);
+        return m_update_loop_enabled;
+    }
     void setCustomDeltaTime(float _delta_time);
 
 signals:

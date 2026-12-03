@@ -6,8 +6,8 @@
 
 const float FLT_MAX = 3.40282347e38f;
 
-layout(location = 0, binding = 0, rgba32f) uniform image2D output_texture;
-uniform uint n_samples;
+layout(location = 0, binding = 0, rgba32f) writeonly uniform image2D output_texture;
+uniform uint n_samples; // TODO: fix multi sampling
 uniform uint display_type; // 0 = CamAIP, 1 = CamMIP, 2 = TotalDensity, 3 = Volumetric
 uniform vec3 scattering_coefs;
 uniform vec3 sun_pos; // TODO: multiple lights, each got a color
@@ -23,7 +23,9 @@ uniform vec3 grid_pos;
 uniform vec3 grid_cell_dims;
 vec3 grid_max = grid_pos + grid_size * grid_cell_dims;
 
-uniform uint bake_densities_to_sun;
+uniform uint cache_densities_to_sun;
+layout(location = 2, binding = 2, r32f) writeonly uniform image3D densities_to_sun;
+layout(location = 3, binding = 3) uniform sampler3D cached_densities_to_sun;
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
 
@@ -168,7 +170,7 @@ float AIPRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
     VoxelTraversalData traversal;
     if (!initRayTraversal(_ray_origin, normalize(_ray_direction), traversal))
         return 0.;
-    
+
     float density_sum = 0.;
     uint nb_cells = 0u;
     do {
@@ -182,7 +184,7 @@ float MIPRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
     VoxelTraversalData traversal;
     if (!initRayTraversal(_ray_origin, normalize(_ray_direction), traversal))
         return 0.;
-    
+
     float max_density = 0.;
     do {
         max_density = max(max_density, sampleDensityGridRelative(traversal.current_cell_pos));
@@ -194,7 +196,7 @@ float TotalDensityRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
     VoxelTraversalData traversal;
     if (!initRayTraversal(_ray_origin, normalize(_ray_direction), traversal))
         return 0.;
-    
+
     float total_density = 0.;
     vec3 p_in = traversal.origin + traversal.t_in * traversal.dir;
     float view_ray_density_in = sampleDensity(traversal.origin + p_in * traversal.dir);
@@ -205,7 +207,7 @@ float TotalDensityRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
         float step_density = 0.5 * step_len * (view_ray_density_in + view_ray_density_out);
         total_density += step_density;
     } while (stepRayTraversal(traversal));
-    
+
     return total_density;
 }
 
@@ -217,7 +219,7 @@ vec4 volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTrav
         return vec4(0.);
 
     // TODO: reflection, refraction, etc...
-    
+
     // la vie de ma mère je suis trop smart
     // merci cem yuskel : https://www.youtube.com/watch?v=y4KdxaMC69w&t=3541s
     // merci ça : https://www.scratchapixel.com/lessons/3d-basic-rendering/volume-rendering-for-developers/intro-volume-rendering.html
@@ -229,18 +231,18 @@ vec4 volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTrav
     do {
         float step_len = traversal.t_out - traversal.t_in;
         vec3 p_out = traversal.origin + traversal.t_out * traversal.dir;
-        
+
         float view_ray_density_out = sampleDensity(p_out);
         // vec3 sun_ray_transmitance_out = exp(-scattering_coefs * texture(grid_baked_densities_to_sun, (p_in - grid_pos) / grid_cell_dims).r);
         vec3 sun_ray_transmitance_out = exp(-scattering_coefs * TotalDensityRayTraversal(p_out, normalize(sun_pos-p_out)));
 
         // On suppose la densité in -> out linéaire. Dans ce cas, ∫_ti^to density dt = dt*ti + dt*0.5*(to-ti) = dt*0.5*(i+o)
         float step_density = 0.5 * step_len * (view_ray_density_in + view_ray_density_out);
-        
+
         vec3 transmittance_view_in = exp(-scattering_coefs * total_density);
         vec3 transmittance_seg = exp(-scattering_coefs * step_density);
         vec3 transmittance_sun = 0.5 * (sun_ray_transmitance_in + sun_ray_transmitance_out);
-        
+
         total_light += transmittance_view_in * (1. - transmittance_seg) * transmittance_sun;
         total_density += step_density;
 
@@ -252,7 +254,7 @@ vec4 volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTrav
     return vec4(total_light, total_density);
 }
 
-vec4 renderTexture(vec2 uv, uint sample_i) {
+vec4 renderTexture(vec2 uv) {
     vec4 out_color;
     switch (display_type) {
         case 0: // AIP
@@ -266,44 +268,53 @@ vec4 renderTexture(vec2 uv, uint sample_i) {
             return out_color;
     }
 
-    uint sample_seed = sample_i * 2u;
-    vec2 sample_offset = n_samples == 1u ? vec2(0.) : vec2(random(vec3(uv, float(sample_seed))), random(vec3(uv, float(sample_seed + 1u)))) * inv_screen;
-    vec2 xy = screenToCamSpace(uv + sample_offset);
-    vec3 ray_direction = normalize(applyTransformation(vec3(xy, near_plane), 1., viewproj_inverse) - cam_pos);
+    for (uint sample_i = 0; sample_i < n_samples; sample_i++) {
+        uint sample_seed = sample_i * 2u;
+        vec2 sample_offset = n_samples == 1u ? vec2(0.) : vec2(random(vec3(uv, float(sample_seed))), random(vec3(uv, float(sample_seed + 1u)))) * inv_screen;
+        vec2 xy = screenToCamSpace(uv + sample_offset);
+        vec3 ray_direction = normalize(applyTransformation(vec3(xy, near_plane), 1., viewproj_inverse) - cam_pos);
 
-    VoxelTraversalData traversal;
-    vec3 total_light = vec3(0.);
-    switch (display_type) {
-        case 0: // AIP
-            out_color += AIPRayTraversal(cam_pos, ray_direction);
-            break;
-        case 1: // MIP
-            out_color += MIPRayTraversal(cam_pos, ray_direction);
-            break;
-        case 2: // TotalDensity
-            out_color += TotalDensityRayTraversal(cam_pos, ray_direction);
-            break;
-        case 3: // Volumetric
-            out_color += volumetricRayTraversal(cam_pos, ray_direction, traversal);
-            break;
+        VoxelTraversalData traversal;
+        vec3 total_light = vec3(0.);
+        switch (display_type) {
+            case 0: // AIP
+                out_color += AIPRayTraversal(cam_pos, ray_direction);
+                break;
+            case 1: // MIP
+                out_color += MIPRayTraversal(cam_pos, ray_direction);
+                break;
+            case 2: // TotalDensity
+                out_color += TotalDensityRayTraversal(cam_pos, ray_direction);
+                break;
+            case 3: // Volumetric
+                out_color += volumetricRayTraversal(cam_pos, ray_direction, traversal);
+                break;
+        }
     }
-    out_color /= float(n_samples);
-    return out_color;
+    return out_color / float(n_samples);
 }
 
 void main() {
-    switch (bake_densities_to_sun) {
+    switch (cache_densities_to_sun) {
         case 0u:
-            if (gl_GlobalInvocationID.z >= n_samples) break;
+            if (gl_GlobalInvocationID.z > 0) break;
 
             ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
-            vec4 color = renderTexture(vec2(texel) * inv_screen, gl_GlobalInvocationID.z);
+            vec4 color = renderTexture(vec2(texel) * inv_screen);
             imageStore(output_texture, texel, color);
             break;
         case 1u:
+            if (any(greaterThan(gl_GlobalInvocationID.xyz, grid_size)))
+                break; // on break si voxel >= grid_size + 1. ie: voxel > grid_size
+
+            ivec3 voxel = ivec3(gl_GlobalInvocationID.xyz);
+            vec3 voxel_world_pos = grid_pos + vec3(voxel) * grid_cell_dims;
+            float density = TotalDensityRayTraversal(voxel_world_pos,  normalize(sun_pos-voxel_world_pos));
+            imageStore(densities_to_sun, voxel, vec4(density));
             break;
         default:
-            if (gl_GlobalInvocationID.z == 0)
-                imageStore(output_texture, ivec2(gl_GlobalInvocationID.xy), vec4(vec2(gl_GlobalInvocationID.xy) * inv_screen, 0., 1.));
+            if (gl_GlobalInvocationID.z > 0) break;
+
+            imageStore(output_texture, ivec2(gl_GlobalInvocationID.xy), vec4(vec2(gl_GlobalInvocationID.xy) * inv_screen, 0., 1.));
     }
 }
