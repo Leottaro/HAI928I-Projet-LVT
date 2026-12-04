@@ -2,6 +2,7 @@
 
 #include "Grid.hpp"
 
+#include <qelapsedtimer.h>
 #include <vector>
 
 #include <QOpenGLContext>
@@ -21,6 +22,9 @@ GLScene::GLScene(QWidget *parent) : QOpenGLWidget(parent) {
     setFocusPolicy(Qt::StrongFocus);
 
     m_core = QSurfaceFormat::defaultFormat().profile() == QSurfaceFormat::CoreProfile;
+
+    connect(this, &GLScene::aboutToCompose, this, [this](){ m_frame_timer.restart(); });
+    connect(this, &GLScene::frameSwapped, this, [this](){ emit frameSwappedNs(m_frame_timer.nsecsElapsed()); });
 
     m_update_timer.setInterval(0);
     m_update_timer.setTimerType(Qt::PreciseTimer);
@@ -46,14 +50,17 @@ QSize GLScene::sizeHint() const {
 }
 
 void GLScene::updateObjects() {
-    const float delta_time = m_update_loop_enabled ? static_cast<float>(m_update_clock.nsecsElapsed()) * 1e-9f : m_custom_delta_time;
+    QElapsedTimer update_timer;
+    update_timer.start();
+
+    const float delta_time = m_update_loop_enabled ? static_cast<float>(m_update_clock.nsecsElapsed()) * 1.e-9f : m_custom_delta_time;
     m_update_clock.restart();
 
     if (m_camera.m_type == Camera::ControlType::FreeCam) {
         m_camera.onKeysHeld(m_pressed_keys, delta_time);
         emit camPosChanged(m_camera.m_cam_pos);
     }
-
+    
     if (m_pressed_keys.contains(Qt::Key::Key_R)) {
         recompileShaders();
     }
@@ -61,8 +68,10 @@ void GLScene::updateObjects() {
         m_grid.update(delta_time);
         m_grid_updated = true;
     }
-
+    
     update();
+
+    emit objectUpdatedNs(update_timer.nsecsElapsed());
 }
 
 void GLScene::initializeGL() {
