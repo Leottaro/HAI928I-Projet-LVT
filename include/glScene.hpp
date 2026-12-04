@@ -3,6 +3,7 @@
 #include "Camera.hpp"
 #include "Grid.hpp"
 
+#include <cstdint>
 #include <memory>
 
 #include <QElapsedTimer>
@@ -24,6 +25,7 @@
 enum class DisplayType : uint { AIP, MIP, TotalDensity, Volumetric, __COUNT };
 inline static constexpr uint NB_DISPLAY_TYPE{static_cast<uint>(DisplayType::__COUNT)};
 inline static constexpr std::array<const char*, NB_DISPLAY_TYPE> DISPLAY_TYPES_STR{"AIP", "MIP", "TotalDensity", "Volumetric"};
+inline static constexpr const char * displayTypeToString(DisplayType _type) { return DISPLAY_TYPES_STR[static_cast<uint>(_type)]; }
 
 class GLScene : public QOpenGLWidget,
                 protected QOpenGLExtraFunctions {
@@ -37,10 +39,11 @@ private:
     float m_custom_delta_time{1.e-2f};
     QTimer m_update_timer;
     QElapsedTimer m_update_clock;
+    uint64_t m_update_time_ns;
+    uint64_t m_frame_time_ns;
 
     QPointF m_last_mouse_pos;
     bool m_has_last_mouse_pos{false};
-    // Free-cam: keys currently held + a timer that moves the camera while any is down.
     QSet<int> m_pressed_keys;
 
     std::unique_ptr<QOpenGLShaderProgram> m_compute_program;
@@ -63,6 +66,11 @@ private:
 public:
     explicit GLScene(QWidget* parent = nullptr);
     ~GLScene() override;
+
+    float getUpdateElapsedTimeSec() const { return static_cast<float>(m_update_time_ns) * 1e-9f; }
+    float getFrameElapsedTimeSec() const { return static_cast<float>(m_frame_time_ns) * 1e-9f; }
+    float getUpdateElapsedTimeMs() const { return static_cast<float>(m_update_time_ns) * 1e-6f; }
+    float getFrameElapsedTimeMs() const { return static_cast<float>(m_frame_time_ns) * 1e-6f; }
 
     QSize minimumSizeHint() const override;
     QSize sizeHint() const override;

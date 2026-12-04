@@ -46,14 +46,17 @@ QSize GLScene::sizeHint() const {
 }
 
 void GLScene::updateObjects() {
-    const float delta_time = m_update_loop_enabled ? static_cast<float>(m_update_clock.nsecsElapsed()) * 1e-9f : m_custom_delta_time;
+    QElapsedTimer update_timer;
+    update_timer.start();
+
+    const float delta_time = m_update_loop_enabled ? getUpdateElapsedTimeSec() : m_custom_delta_time;
     m_update_clock.restart();
 
     if (m_camera.m_type == Camera::ControlType::FreeCam) {
         m_camera.onKeysHeld(m_pressed_keys, delta_time);
         emit camPosChanged(m_camera.m_cam_pos);
     }
-
+    
     if (m_pressed_keys.contains(Qt::Key::Key_R)) {
         recompileShaders();
     }
@@ -61,8 +64,10 @@ void GLScene::updateObjects() {
         m_grid.update(delta_time);
         m_grid_updated = true;
     }
-
+    
     update();
+
+    m_update_time_ns = update_timer.nsecsElapsed();
 }
 
 void GLScene::initializeGL() {
@@ -121,6 +126,10 @@ void GLScene::recreateOutputTexture(int w, int h) {
 }
 
 void GLScene::paintGL() {
+    QElapsedTimer frame_timer;
+    frame_timer.start();
+    connect(this, &GLScene::frameSwapped, this, [this, frame_timer](){ m_frame_time_ns = frame_timer.nsecsElapsed(); });
+
     QOpenGLExtraFunctions *f = QOpenGLContext::currentContext()->extraFunctions();
 
     f->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);

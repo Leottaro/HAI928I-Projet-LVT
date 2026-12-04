@@ -3,17 +3,18 @@
 #include "glScene.hpp"
 
 #include <limits>
+#include <fstream>
 
 #include <QDoubleSpinBox>
 #include <QMainWindow>
 #include <QSpinBox>
-
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
 private:
     GLScene* m_scene;
+    std::ofstream m_perf_log;
 
 public:
     MainWindow(QWidget* parent = nullptr);
@@ -44,4 +45,6 @@ private:
     void buildRenderMenu();
     void buildCameraMenu();
     void buildGridMenu();
+    
+    void buildStatusBar();
 };

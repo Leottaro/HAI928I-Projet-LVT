@@ -5,7 +5,8 @@
 
 #include <array>
 #include <cstdint>
-#include <qspinbox.h>
+#include <filesystem>
+#include <string>
 #include <type_traits>
 
 #include <QAction>
@@ -19,10 +20,13 @@
 #include <QMenuBar>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStatusBar>
 #include <QVector3D>
 #include <QWidget>
 #include <QWidgetAction>
+#include <QDateTime>
 
+constexpr const char *PERF_FOLDER = "./logs/perfs/";
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setWindowTitle("Water voxel wowow");
@@ -33,8 +37,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     buildRenderMenu();
     buildCameraMenu();
     buildGridMenu();
-    m_scene->sendSignals();
 
+    buildStatusBar();
+
+    m_scene->sendSignals();
     setCentralWidget(m_scene);
 }
 
@@ -247,4 +253,32 @@ void MainWindow::buildGridMenu() {
     step_button->setShortcut(QKeySequence(Qt::Key_P));
     connect(step_button, &QAction::triggered, m_scene, &GLScene::updateObjects);
     grid_menu->addAction(step_button);
+}
+
+void MainWindow::buildStatusBar() {
+    std::filesystem::path perf_dir_path = std::filesystem::current_path();
+    perf_dir_path.append("logs/perfs/");
+    std::filesystem::create_directories(perf_dir_path);
+    
+    perf_dir_path.append(QDateTime::currentDateTime().toString("yy_MM_dd-HH_mm_ss.log").toStdString());
+    m_perf_log = std::ofstream(perf_dir_path);
+    if (m_perf_log.is_open()) {
+        m_perf_log << "screen_size_x,screen_size_y,samples,display_type,grid_size_x,grid_size_y,grid_size_z,update_time_ms,frame_time_ms" << std::endl;
+    }
+
+    QStatusBar* status_bar = statusBar();
+
+    QLabel* update_value = new QLabel(status_bar);
+    status_bar->addWidget(update_value);
+
+    QLabel* frametime_value = new QLabel(status_bar);
+    status_bar->addWidget(frametime_value);
+
+    connect(m_scene, &GLScene::frameSwapped, this, [this, update_value, frametime_value]() {
+        if (m_perf_log.is_open()) {
+            m_perf_log << m_scene->size().width() << "," << m_scene->size().height() << "," << m_scene->getSamples() << "," << displayTypeToString(m_scene->getDisplayType()) << "," << m_scene->getGrid().getSize().x << "," << m_scene->getGrid().getSize().y << "," << m_scene->getGrid().getSize().z << "," << m_scene->getUpdateElapsedTimeMs() << "," << m_scene->getFrameElapsedTimeMs() << std::endl;
+        }
+        update_value->setText(QString("Update Time: ") + QString().setNum(m_scene->getUpdateElapsedTimeMs(), 'f', 2) + QString("ms"));
+        frametime_value->setText(QString("Frame Time: ") + QString().setNum(m_scene->getFrameElapsedTimeMs(), 'f', 2) + QString("ms"));
+    });
 }
