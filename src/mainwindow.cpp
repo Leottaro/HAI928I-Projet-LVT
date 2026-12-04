@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <iostream>
 #include <string>
 #include <type_traits>
 
@@ -139,11 +140,11 @@ std::tuple<QWidget*, std::array<QSpinBox*, N>> MainWindow::buildSpinBoxRow(const
 }
 
 void MainWindow::buildRenderMenu() {
-    QMenu* render_menu = menuBar()->addMenu(tr("&Rendering"));
+    QMenu* render_menu = menuBar()->addMenu(tr("Rendering"));
 
     buildSpinBoxRow<1>("Samples per pixel", m_scene, &GLScene::samplesChanged, this, [this](uint, int v) { m_scene->setSamples(v); }, nullptr, render_menu, 1, 16);
 
-    render_menu->addSection(tr("&Type"));
+    render_menu->addSection(tr("Type"));
 
     QActionGroup* type_group = new QActionGroup(render_menu);
     type_group->setExclusive(true);
@@ -158,7 +159,11 @@ void MainWindow::buildRenderMenu() {
     }
     render_menu->addActions(type_group->actions());
 
-    // TODO: toggle interpolate densities: texture GL_NEAREST <-> GL_LINEAR
+    QAction* grid_texture_filter = new QAction(m_scene->getUpdateLoopEnabled() ? tr("Disable Linear densities") : tr("Enable Linear Densities (Nearest)"));
+    connect(grid_texture_filter, &QAction::triggered, m_scene, [this, grid_texture_filter]() {
+        std::cout << "oulala pas fini" << std::endl; // TODO: finir ça
+    });
+    render_menu->addAction(grid_texture_filter);
 
     buildDoubleSpinBoxRow<3>("Fluid Scattering Coefs", m_scene, &GLScene::scatteringCoefsChanged, this, [this](uint i, double v) { m_scene->setScatteringCoefsAxis(i, v); }, nullptr, render_menu);
 
@@ -166,9 +171,9 @@ void MainWindow::buildRenderMenu() {
 }
 
 void MainWindow::buildCameraMenu() {
-    QMenu* cam_menu = menuBar()->addMenu(tr("&Camera"));
+    QMenu* cam_menu = menuBar()->addMenu(tr("Camera"));
 
-    cam_menu->addSection(tr("&Type"));
+    cam_menu->addSection(tr("Type"));
 
     QActionGroup* type_group = new QActionGroup(cam_menu);
     type_group->setExclusive(true);
@@ -183,36 +188,35 @@ void MainWindow::buildCameraMenu() {
     }
     cam_menu->addActions(type_group->actions());
 
-    QAction* cycle = new QAction(tr("&Cycle type"));
+    QAction* cycle = new QAction(tr("Cycle type"));
     cycle->setShortcut(QKeySequence(Qt::Key_C));
     connect(cycle, &QAction::triggered, m_scene, &GLScene::cycleCamType);
     cam_menu->addAction(cycle);
 
-    auto [pos_widget, _] = buildDoubleSpinBoxRow<3>("Position", m_scene, &GLScene::camPosChanged, this, [this](uint i, double v) { m_scene->setCamPosAxis(i, v); }, nullptr, cam_menu);
+    auto [pw, _] = buildDoubleSpinBoxRow<3>("Position", m_scene, &GLScene::camPosChanged, this, [this](uint i, double v) { m_scene->setCamPosAxis(i, v); }, nullptr, cam_menu);
+    QWidget* position_widget = pw;
 
-    buildDoubleSpinBoxRow<
-        1>("Fov", m_scene, &GLScene::camFovyChanged, this, [this](uint, double v) { m_scene->setCamFovy(glm::radians(v)); }, [](double rad) { return glm::degrees(rad); }, cam_menu, 0.1, 0.1, 179.9);
+    buildDoubleSpinBoxRow<1>("Fov", m_scene, &GLScene::camFovyChanged, this, [this](uint, double v) { m_scene->setCamFovy(glm::radians(v)); }, [](double rad) { return glm::degrees(rad); }, cam_menu, 0.1, 0.1, 179.9);
 
-    cam_menu->addSection(tr("&Near/Far"));
+    cam_menu->addSection(tr("Near/Far"));
     // TODO:
 
-    cam_menu->addSection(tr("&Rotation Speed"));
+    cam_menu->addSection(tr("Rotation Speed"));
     // TODO:
 
-    cam_menu->addSection(tr("&Distance To Center"));
+    cam_menu->addSection(tr("Distance To Center"));
     // TODO:
 
-    cam_menu->addSection(tr("&Zoom Rate"));
+    cam_menu->addSection(tr("Zoom Rate"));
     // TODO:
 
-    cam_menu->addSection(tr("&Zoom Range"));
+    cam_menu->addSection(tr("Zoom Range"));
     // TODO:
 
-    cam_menu->addSection(tr("&Elasticity"));
+    cam_menu->addSection(tr("Elasticity"));
     // TODO:
 
     // enable / disable things depending on the type
-    QWidget* position_widget = pos_widget;
     connect(m_scene, &GLScene::camTypeChanged, this, [type_actions, position_widget](Camera::ControlType type) {
         position_widget->setDisabled(type != Camera::ControlType::FreeCam);
         for (uint8_t i = 0; i < Camera::NB_CONTROL_TYPES; i++) {
@@ -224,9 +228,9 @@ void MainWindow::buildCameraMenu() {
 }
 
 void MainWindow::buildGridMenu() {
-    QMenu* grid_menu = menuBar()->addMenu(tr("&Grid"));
+    QMenu* grid_menu = menuBar()->addMenu(tr("Grid"));
 
-    grid_menu->addSection(tr("&Size"));
+    grid_menu->addSection(tr("Size"));
 
     auto [size_coords_widget, sa] = buildSpinBoxRow<3>("Grid size", m_scene, &GLScene::gridSizeChanged, nullptr, nullptr, nullptr, grid_menu, 1);
     std::array<QSpinBox*, 3> size_axis{sa};
@@ -235,22 +239,22 @@ void MainWindow::buildGridMenu() {
     QFormLayout* reset_grid_layout = new QFormLayout(reset_grid_widget);
     QPushButton* reset_grid_button = new QPushButton("Reset Grid");
     connect(reset_grid_button, &QPushButton::pressed, this, [this, size_axis]() { this->m_scene->setGridsize(size_axis[0]->value(), size_axis[1]->value(), size_axis[2]->value()); });
-    reset_grid_layout->addRow(tr("&Reset Grid:"), reset_grid_button);
+    reset_grid_layout->addRow(tr("Reset Grid:"), reset_grid_button);
     auto* reset_grid_action = new QWidgetAction(grid_menu);
     reset_grid_action->setDefaultWidget(reset_grid_widget);
     grid_menu->addAction(reset_grid_action);
 
-    grid_menu->addSection(tr("&Simulation"));
+    grid_menu->addSection(tr("Simulation"));
 
     // TODO: viscosity, etc...
 
-    QAction* update_loop_button = new QAction(m_scene->getUpdateLoopEnabled() ? tr("&Disable update loop") : tr("&Enable update loop"));
+    QAction* update_loop_button = new QAction(m_scene->getUpdateLoopEnabled() ? tr("Disable update loop") : tr("Enable update loop"));
     connect(update_loop_button, &QAction::triggered, m_scene, [this, update_loop_button]() {
-        update_loop_button->setText(m_scene->toggleUpdateLoop() ? tr("&Disable update loop") : tr("&Enable update loop"));
+        update_loop_button->setText(m_scene->toggleUpdateLoop() ? tr("Disable update loop") : tr("Enable update loop"));
     });
     grid_menu->addAction(update_loop_button);
 
-    QAction* step_button = new QAction(tr("&Step"));
+    QAction* step_button = new QAction(tr("Step"));
     step_button->setShortcut(QKeySequence(Qt::Key_P));
     connect(step_button, &QAction::triggered, m_scene, &GLScene::updateObjects);
     grid_menu->addAction(step_button);

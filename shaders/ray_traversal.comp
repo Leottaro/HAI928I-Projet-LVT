@@ -200,19 +200,25 @@ float MIPRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
     return max_density;
 }
 float TotalDensityRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
+    float total_density = 0.;
+    
     VoxelTraversalData traversal;
     if (!initRayTraversal(_ray_origin, normalize(_ray_direction), traversal))
-        return 0.;
-
-    float total_density = 0.;
+        return total_density;
+    
     vec3 p_in = traversal.origin + traversal.t_in * traversal.dir;
-    float view_ray_density_in = sampleDensity(traversal.origin + p_in * traversal.dir);
+    float view_ray_density_in = sampleDensity(p_in);
     do {
         float step_len = traversal.t_out - traversal.t_in;
         vec3 p_out = traversal.origin + traversal.t_out * traversal.dir;
-        float view_ray_density_out = sampleDensity(traversal.origin + p_out * traversal.dir);
-        float step_density = 0.5 * step_len * (view_ray_density_in + view_ray_density_out);
+        float view_ray_density_out = sampleDensity(p_out);
+
+        float step_density = 0.5 * step_len * (view_ray_density_in + view_ray_density_out); // On suppose la densité in -> out linéaire. Dans ce cas, ∫_ti^to density dt = dt*ti + dt*0.5*(to-ti) = dt*0.5*(i+o)
+        
         total_density += step_density;
+
+        p_in = p_out;
+        view_ray_density_in = view_ray_density_out;
     } while (stepRayTraversal(traversal));
 
     return total_density;
@@ -237,13 +243,10 @@ vec4 volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTrav
     do {
         float step_len = traversal.t_out - traversal.t_in;
         vec3 p_out = traversal.origin + traversal.t_out * traversal.dir;
-
         float view_ray_density_out = sampleDensity(p_out);
         vec3 sun_ray_transmitance_out = exp(-scattering_coefs * sampleSunTotalDensity(p_out));
 
-        // On suppose la densité in -> out linéaire. Dans ce cas, ∫_ti^to density dt = dt*ti + dt*0.5*(to-ti) = dt*0.5*(i+o)
-        float step_density = 0.5 * step_len * (view_ray_density_in + view_ray_density_out);
-
+        float step_density = 0.5 * step_len * (view_ray_density_in + view_ray_density_out); // On suppose la densité in -> out linéaire. Dans ce cas, ∫_ti^to density dt = dt*ti + dt*0.5*(to-ti) = dt*0.5*(i+o)
         vec3 transmittance_view_in = exp(-scattering_coefs * total_density);
         vec3 transmittance_seg = exp(-scattering_coefs * step_density);
         vec3 transmittance_sun = 0.5 * (sun_ray_transmitance_in + sun_ray_transmitance_out);

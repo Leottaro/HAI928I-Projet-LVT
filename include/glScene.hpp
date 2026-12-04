@@ -50,13 +50,14 @@ private:
     QOpenGLVertexArrayObject m_vao;
 
     uint m_samples{1u};
-    DisplayType m_display_type{DisplayType::Volumetric};
+    DisplayType m_display_type{DisplayType::TotalDensity};
+    QOpenGLTexture::Filter m_grid_texture_filter{QOpenGLTexture::Filter::Linear};
     QVector3D m_scattering_coefs{10., 8., 3.};
     QVector3D m_sun_pos{0., 1.2, 0.};
 
     Camera m_camera;
     EulerianFluidGrid m_grid{
-        {64, 64, 64}
+        {8, 8, 8}
     };
     QOpenGLTexture* m_output_texture;
     QOpenGLTexture* m_grid_densities_texture;

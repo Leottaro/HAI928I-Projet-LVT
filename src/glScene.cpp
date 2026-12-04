@@ -109,7 +109,7 @@ void GLScene::recreateGridTexture() {
     m_grid_densities_texture->setSize(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
     m_grid_densities_texture->setMipLevels(1);
     m_grid_densities_texture->allocateStorage();
-    m_grid_densities_texture->setMinMagFilters(QOpenGLTexture::Linear, QOpenGLTexture::Linear);
+    m_grid_densities_texture->setMinMagFilters(m_grid_texture_filter, m_grid_texture_filter);
     m_grid_densities_texture->setWrapMode(QOpenGLTexture::MirroredRepeat);
 
     if (m_densities_to_sun_texture->isCreated())
@@ -119,7 +119,7 @@ void GLScene::recreateGridTexture() {
     m_densities_to_sun_texture->setSize(m_grid.getSize().x + 1, m_grid.getSize().y + 1, m_grid.getSize().z + 1);
     m_densities_to_sun_texture->setMipLevels(1);
     m_densities_to_sun_texture->allocateStorage();
-    m_densities_to_sun_texture->setMinMagFilters(QOpenGLTexture::Linear, QOpenGLTexture::Linear);
+    m_densities_to_sun_texture->setMinMagFilters(m_grid_texture_filter, m_grid_texture_filter);
     m_densities_to_sun_texture->setWrapMode(QOpenGLTexture::MirroredRepeat);
 
     uploadGridTexture();
@@ -399,10 +399,12 @@ void GLScene::setGridsize(uint x, uint y, uint z) {
     m_grid_updated = true;
 
     m_grid.randomizeDensity();
-    // m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = 0.f; });
-    // m_grid.forEachCell([](size_t, const glm::uvec3 &_pos, float &_density) { _density = _pos.x == 0 || _pos.y == 0 || _pos.z == 0; });
-    // m_grid.forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) { _density = static_cast<float>(_pos.y) / (y+1); });
-    // m_grid.forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) {
+    // m_grid.setDensity(1.);
+    // m_grid.getDensity().forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = 0.f; });
+    // m_grid.getDensity().forEachCell([](size_t, const glm::uvec3 &_pos, float &_density) { _density = _pos.x == 0 || _pos.y == 0 || _pos.z == 0; });
+    // m_grid.getDensity().forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) { _density = static_cast<float>(_pos.y < y/2); });
+    // m_grid.getDensity().forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) { _density = static_cast<float>(_pos.y) / (y+1); });
+    // m_grid.getDensity().forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) {
     //     float base_density = static_cast<float>(_pos.y+1) / y;
     //     float random_factor = static_cast<float>(rand()) / RAND_MAX;
     //     _density = std::clamp(base_density + 0.25f * (random_factor - 0.5f), 0.f, 1.f);
