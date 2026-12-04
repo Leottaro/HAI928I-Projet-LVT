@@ -2,6 +2,7 @@
 
 #include "Grid.hpp"
 
+#include <qelapsedtimer.h>
 #include <vector>
 
 #include <QOpenGLContext>
@@ -21,6 +22,9 @@ GLScene::GLScene(QWidget *parent) : QOpenGLWidget(parent) {
     setFocusPolicy(Qt::StrongFocus);
 
     m_core = QSurfaceFormat::defaultFormat().profile() == QSurfaceFormat::CoreProfile;
+
+    connect(this, &GLScene::aboutToCompose, this, [this](){ m_frame_timer.restart(); });
+    connect(this, &GLScene::frameSwapped, this, [this](){ emit frameSwappedNs(m_frame_timer.nsecsElapsed()); });
 
     m_update_timer.setInterval(0);
     m_update_timer.setTimerType(Qt::PreciseTimer);
@@ -49,7 +53,7 @@ void GLScene::updateObjects() {
     QElapsedTimer update_timer;
     update_timer.start();
 
-    const float delta_time = m_update_loop_enabled ? getUpdateElapsedTimeSec() : m_custom_delta_time;
+    const float delta_time = m_update_loop_enabled ? static_cast<float>(m_update_clock.nsecsElapsed()) * 1.e-9f : m_custom_delta_time;
     m_update_clock.restart();
 
     if (m_camera.m_type == Camera::ControlType::FreeCam) {
@@ -67,7 +71,7 @@ void GLScene::updateObjects() {
     
     update();
 
-    m_update_time_ns = update_timer.nsecsElapsed();
+    emit objectUpdatedNs(update_timer.nsecsElapsed());
 }
 
 void GLScene::initializeGL() {
@@ -126,10 +130,6 @@ void GLScene::recreateOutputTexture(int w, int h) {
 }
 
 void GLScene::paintGL() {
-    QElapsedTimer frame_timer;
-    frame_timer.start();
-    connect(this, &GLScene::frameSwapped, this, [this, frame_timer](){ m_frame_time_ns = frame_timer.nsecsElapsed(); });
-
     QOpenGLExtraFunctions *f = QOpenGLContext::currentContext()->extraFunctions();
 
     f->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);

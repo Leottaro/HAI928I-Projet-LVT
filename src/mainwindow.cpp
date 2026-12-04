@@ -4,6 +4,7 @@
 #include "glScene.hpp"
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -26,10 +27,10 @@
 #include <QWidgetAction>
 #include <QDateTime>
 
-constexpr const char *PERF_FOLDER = "./logs/perfs/";
-
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setWindowTitle("Water voxel wowow");
+    m_uptime.start();
+
     m_scene = new GLScene(this);
     m_scene->setFocusPolicy(Qt::StrongFocus);
     m_scene->setFocus();
@@ -260,25 +261,41 @@ void MainWindow::buildStatusBar() {
     perf_dir_path.append("logs/perfs/");
     std::filesystem::create_directories(perf_dir_path);
     
-    perf_dir_path.append(QDateTime::currentDateTime().toString("yy_MM_dd-HH_mm_ss.log").toStdString());
-    m_perf_log = std::ofstream(perf_dir_path);
-    if (m_perf_log.is_open()) {
-        m_perf_log << "screen_size_x,screen_size_y,samples,display_type,grid_size_x,grid_size_y,grid_size_z,update_time_ms,frame_time_ms" << std::endl;
-    }
-
     QStatusBar* status_bar = statusBar();
 
-    QLabel* update_value = new QLabel(status_bar);
-    status_bar->addWidget(update_value);
+    std::filesystem::path update_time_path = perf_dir_path;
+    update_time_path.append(QDateTime::currentDateTime().toString("yy_MM_dd-HH_mm_ss").toStdString() + "_update.log");
+    m_update_log = std::ofstream(update_time_path);
+    if (m_update_log.is_open()) {
+        m_update_log << "time,update_time_ms,screen_size_x,screen_size_y,samples,display_type,grid_size_x,grid_size_y,grid_size_z" << std::endl;
+    }
+    QLabel* update_label = new QLabel(status_bar);
+    status_bar->addWidget(update_label);
+    connect(m_scene, &GLScene::objectUpdatedNs, this, [this, update_label](uint64_t _update_time_ns) {
+        float ms_time = static_cast<float>(_update_time_ns) * 1.e-6;
+        update_label->setText(QString("Update Time: ") + QString().setNum(ms_time, 'f', 2) + QString("ms"));
 
-    QLabel* frametime_value = new QLabel(status_bar);
-    status_bar->addWidget(frametime_value);
-
-    connect(m_scene, &GLScene::frameSwapped, this, [this, update_value, frametime_value]() {
-        if (m_perf_log.is_open()) {
-            m_perf_log << m_scene->size().width() << "," << m_scene->size().height() << "," << m_scene->getSamples() << "," << displayTypeToString(m_scene->getDisplayType()) << "," << m_scene->getGrid().getSize().x << "," << m_scene->getGrid().getSize().y << "," << m_scene->getGrid().getSize().z << "," << m_scene->getUpdateElapsedTimeMs() << "," << m_scene->getFrameElapsedTimeMs() << std::endl;
+        if (m_update_log.is_open()) {
+            m_update_log << getUpTimeSec() << "," << ms_time << "," //
+                << m_scene->size().width() << "," << m_scene->size().height() << "," << m_scene->getSamples() << "," << displayTypeToString(m_scene->getDisplayType()) << "," << m_scene->getGrid().getSize().x << "," << m_scene->getGrid().getSize().y << "," << m_scene->getGrid().getSize().z << std::endl;
         }
-        update_value->setText(QString("Update Time: ") + QString().setNum(m_scene->getUpdateElapsedTimeMs(), 'f', 2) + QString("ms"));
-        frametime_value->setText(QString("Frame Time: ") + QString().setNum(m_scene->getFrameElapsedTimeMs(), 'f', 2) + QString("ms"));
+    });
+
+    std::filesystem::path frame_time_path = perf_dir_path;
+    frame_time_path.append(QDateTime::currentDateTime().toString("yy_MM_dd-HH_mm_ss").toStdString() + "_frame.log");
+    m_frame_log = std::ofstream(frame_time_path);
+    if (m_frame_log.is_open()) {
+        m_frame_log << "time,frame_time_ms,screen_size_x,screen_size_y,samples,display_type,grid_size_x,grid_size_y,grid_size_z" << std::endl;
+    }
+    QLabel* frame_label = new QLabel(status_bar);
+    status_bar->addWidget(frame_label);
+     connect(m_scene, &GLScene::frameSwappedNs, this, [this, frame_label](uint64_t _frame_time_ns) {
+        float ms_time = static_cast<float>(_frame_time_ns) * 1.e-6;
+        frame_label->setText(QString("Frame Time: ") + QString().setNum(ms_time, 'f', 2) + QString("ms"));
+
+        if (m_frame_log.is_open()) {
+            m_frame_log << getUpTimeSec() << "," << ms_time << "," //
+                << m_scene->size().width() << "," << m_scene->size().height() << "," << m_scene->getSamples() << "," << displayTypeToString(m_scene->getDisplayType()) << "," << m_scene->getGrid().getSize().x << "," << m_scene->getGrid().getSize().y << "," << m_scene->getGrid().getSize().z << std::endl;
+        }
     });
 }

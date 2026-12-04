@@ -39,8 +39,7 @@ private:
     float m_custom_delta_time{1.e-2f};
     QTimer m_update_timer;
     QElapsedTimer m_update_clock;
-    uint64_t m_update_time_ns;
-    uint64_t m_frame_time_ns;
+    QElapsedTimer m_frame_timer;
 
     QPointF m_last_mouse_pos;
     bool m_has_last_mouse_pos{false};
@@ -66,11 +65,6 @@ private:
 public:
     explicit GLScene(QWidget* parent = nullptr);
     ~GLScene() override;
-
-    float getUpdateElapsedTimeSec() const { return static_cast<float>(m_update_time_ns) * 1e-9f; }
-    float getFrameElapsedTimeSec() const { return static_cast<float>(m_frame_time_ns) * 1e-9f; }
-    float getUpdateElapsedTimeMs() const { return static_cast<float>(m_update_time_ns) * 1e-6f; }
-    float getFrameElapsedTimeMs() const { return static_cast<float>(m_frame_time_ns) * 1e-6f; }
 
     QSize minimumSizeHint() const override;
     QSize sizeHint() const override;
@@ -142,6 +136,9 @@ public slots:
     void setCustomDeltaTime(float _delta_time);
 
 signals:
+    void objectUpdatedNs(uint64_t _update_time_ns) const;
+    void frameSwappedNs(uint64_t _frame_time_ns) const;
+
     void samplesChanged(int _samples) const;
     void displayTypeChanged(DisplayType _type) const;
     void scatteringCoefsChanged(const QVector3D& _scattering_coefs) const;
