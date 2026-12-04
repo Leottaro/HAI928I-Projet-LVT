@@ -74,9 +74,10 @@ public:
         return m_data[p_index];
     }
 
-    inline CellData getCellOrElse(const glm::ivec3 & p_cell_pos, const CellData& p_else) const {
+    // negative coordinates will underflow to MAX_UINT which will always be outside of the grid
+    inline CellData getCellOrElse(const glm::uvec3 & p_cell_pos, const CellData& p_else) const {
         return
-            (p_cell_pos.x < 0 or uint(p_cell_pos.x) >= m_size.x or p_cell_pos.y < 0 or uint(p_cell_pos.y) >= m_size.y or p_cell_pos.z < 0 or uint(p_cell_pos.z) >= m_size.z)
+            (uint(p_cell_pos.x) >= m_size.x or uint(p_cell_pos.y) >= m_size.y or uint(p_cell_pos.z) >= m_size.z)
         ?
             p_else
         :
@@ -155,46 +156,17 @@ public:
 };
 
 
-/*
-    Sample a scalar field at a position in cell units, potentially in between grid vertices.
-    The offset corresponds to how the grid is centered.
-    Use an offset of (0.5, 0.5, 0.5) for cell centered grids (density, ...) and an offset of (0.5, 0., 0.) for face centered grids (velocity)
-    Vertex values outside of the field are treated as the provided default value
-    
-    NOTE : Yes, p_offset isn't that useful and could just be subtracted to p_position when calling this function,
-    but it's useful to unload that logic here to avoid making sign mistakes down the road
-*/
-float sample(const GridBase<float> & p_field, const glm::vec3 & p_position, const glm::vec3 & p_offset, const float p_default = 0.f);
-
-/*CellData sample(const glm::vec3 & p_position) const{
-
-        glm::ivec3 grid_cell_position = glm::floor(p_position);  // TODO : réfléchir à peut être faire plaisir à léo et mettre un -m_pos
-        glm::vec3 pos_in_cell = p_position - glm::vec3(grid_cell_position);
-
-        CellData lx_ly_lz = getCellOrElse(grid_cell_position, 0.f);
-        CellData hx_ly_lz = getCellOrElse(grid_cell_position + glm::ivec3(1, 0, 0), 0.f);
-        CellData lx_hy_lz = getCellOrElse(grid_cell_position + glm::ivec3(0, 1, 0), 0.f);
-        CellData hx_hy_lz = getCellOrElse(grid_cell_position + glm::ivec3(1, 1, 0), 0.f);
-        CellData lx_ly_hz = getCellOrElse(grid_cell_position + glm::ivec3(0, 0, 1), 0.f);
-        CellData hx_ly_hz = getCellOrElse(grid_cell_position + glm::ivec3(1, 0, 1), 0.f);
-        CellData lx_hy_hz = getCellOrElse(grid_cell_position + glm::ivec3(0, 1, 1), 0.f);
-        CellData hx_hy_hz = getCellOrElse(grid_cell_position + glm::ivec3(1, 1, 1), 0.f);
-
-        CellData lx_ly = lerp(lx_ly_lz, lx_ly_hz, pos_in_cell.z);
-        CellData hx_ly = lerp(hx_ly_lz, hx_ly_hz, pos_in_cell.z);
-        CellData lx_hy = lerp(lx_hy_lz, lx_hy_hz, pos_in_cell.z);
-        CellData hx_hy = lerp(hx_hy_lz, hx_hy_hz, pos_in_cell.z);
+float sample(const GridBase<float> & p_field, const glm::vec3 & p_position, const float p_default = 0.f);
 
 
-        CellData lx = lerp(lx_ly, lx_hy, pos_in_cell.y);
-        CellData hx = lerp(hx_ly, hx_hy, pos_in_cell.y);
-
-        return lerp(lx, hx, pos_in_cell.x);
-    }*/
+struct SurroundingPressureData {
+    float density;
+    float weighted_pressure;
+};
 
 
 class EulerianFluidGrid {
-    glm::uvec3 m_size;
+    glm::uvec3 m_size;  // The size of grid in voxel count
 
     // Information regarding the grid in the world
     glm::vec3 m_world_pos;
@@ -205,14 +177,27 @@ class EulerianFluidGrid {
     // float m_density;
 
     // Data
-    GridBase<float> m_density;
-    GridBase<float> m_pressure;
+    // Static grids that shouldn't change through the simulation (or at least through a simulation step)
+    GridBase<bool> m_fluid;  // A grid that stores if the cell is fluid or not (ie not solid walls)
+    GridBase<uint8_t> m_neighbor_count;  // The number of fluid neighbors to each cell 
 
+    // Variable grids commonly used in the simulation
+    GridBase<float> m_density;
     GridBase<float> m_velocity_x;
     GridBase<float> m_velocity_y;
     GridBase<float> m_velocity_z;
 
-    GridBase<bool> m_fluid;  // A grid that stores if the cell is fluid or not (ie not solid walls)
+    // These grids are here to act as cache or to avoir reallocation, and most of the time should not be used as actual values for pressure and divergence
+    // If you need a clean value, use the corresponding functions that actually compute those
+    // If you use them, make sure they are initialized to something that makes sense for the iteration
+    GridBase<float> m_pressure;
+    GridBase<float> m_conductance_x;
+    GridBase<float> m_conductance_y;
+    GridBase<float> m_conductance_z;
+    GridBase<glm::vec3> m_divergence;
+
+private:
+    void updateNeighborCount();
 
 public:
     //       ___             _               _
@@ -222,16 +207,27 @@ public:
     //
 
     EulerianFluidGrid(const glm::uvec3& p_size):
-    m_size(p_size),
+        m_size(p_size),
         m_world_pos({-0.5f, -0.5f, -0.5f}),
         m_world_cell_size(1.f / p_size.x, 1.f / p_size.y, 1.f / p_size.z),
+
+        m_fluid(p_size, true),
+        m_neighbor_count(p_size, 0),
+
         m_density(p_size, 0.f),
-        m_pressure(p_size, 0.f),
         m_velocity_x(p_size - glm::uvec3(1, 0, 0), 0.f),
         m_velocity_y(p_size - glm::uvec3(0, 1, 0), 0.f),
         m_velocity_z(p_size - glm::uvec3(0, 0, 1), 0.f),
-        m_fluid(p_size, true)
-        {}
+        
+
+        m_pressure(p_size, 0.f),
+        m_conductance_x(p_size - glm::uvec3(1, 0, 0), 0.f),
+        m_conductance_y(p_size - glm::uvec3(0, 1, 0), 0.f),
+        m_conductance_z(p_size - glm::uvec3(0, 0, 1), 0.f),
+        m_divergence(p_size, glm::vec3(0.f, 0.f, 0.f))
+    {
+        updateNeighborCount();
+    }
     EulerianFluidGrid(uint p_size_x, uint p_size_y, uint p_size_z) : EulerianFluidGrid(glm::uvec3{p_size_x, p_size_y, p_size_z}) {}
     EulerianFluidGrid(uint p_size) : EulerianFluidGrid(glm::uvec3{p_size, p_size, p_size}) {}
 
@@ -287,9 +283,21 @@ public:
         return m_fluid.getCellOrElse(p_cell, false);
     }
 
-    float getCellDivergence(const glm::uvec3 & p_cell_index) const;
+    inline uint getCellFluidNeighborsCount(const glm::ivec3 & p_cell) const {
+        uint count = 0u;
+        count += isCellFluid(p_cell + glm::ivec3(-1, 0, 0)) ? 1 : 0;
+        count += isCellFluid(p_cell + glm::ivec3(+1, 0, 0)) ? 1 : 0;
+        count += isCellFluid(p_cell + glm::ivec3(0, -1, 0)) ? 1 : 0;
+        count += isCellFluid(p_cell + glm::ivec3(0, +1, 0)) ? 1 : 0;
+        count += isCellFluid(p_cell + glm::ivec3(0, 0, -1)) ? 1 : 0;
+        count += isCellFluid(p_cell + glm::ivec3(0, 0, +1)) ? 1 : 0;
+        return count;
+    }
 
-    float getCellAverageSurroundingPressure(const glm::uvec3 & p_cell) const;
+    float getCellDivergence(const glm::uvec3 & p_cell_index) const;
+    glm::vec3 getCellDivergenceVector(const glm::uvec3 & p_cell_index) const;
+
+    SurroundingPressureData getCellSurroundingPressureData(const glm::uvec3 & p_cell) const;
 
     // (0.f, 0.f, 0.f) corresponds to the center of the (0, 0, 0) cell
     glm::vec3 sampleVelocity(const glm::vec3 & p_position) const;
@@ -315,6 +323,7 @@ public:
     // Integrate physics by one time step
     void update(float p_delta_time);
 
+    void computeConductance();
     void pressureSolverStep(const float p_delta_time);
     void solvePressure(const float p_delta_time);
     void projection(const float p_delta_time);
