@@ -2,11 +2,11 @@
 
 #include "glScene.hpp"
 
-#include <limits>
 #include <fstream>
-#include <qelapsedtimer.h>
+#include <limits>
 
 #include <QDoubleSpinBox>
+#include <QElapsedTimer>
 #include <QMainWindow>
 #include <QSpinBox>
 
@@ -51,6 +51,6 @@ private:
     void buildRenderMenu();
     void buildCameraMenu();
     void buildGridMenu();
-    
+
     void buildStatusBar();
 };

@@ -25,13 +25,17 @@
 enum class DisplayType : uint { AIP, MIP, TotalDensity, Volumetric, __COUNT };
 inline static constexpr uint NB_DISPLAY_TYPE{static_cast<uint>(DisplayType::__COUNT)};
 inline static constexpr std::array<const char*, NB_DISPLAY_TYPE> DISPLAY_TYPES_STR{"AIP", "MIP", "TotalDensity", "Volumetric"};
-inline static constexpr const char * displayTypeToString(DisplayType _type) { return DISPLAY_TYPES_STR[static_cast<uint>(_type)]; }
+inline static constexpr const char* displayTypeToString(DisplayType _type) {
+    return DISPLAY_TYPES_STR[static_cast<uint>(_type)];
+}
 
 class GLScene : public QOpenGLWidget,
                 protected QOpenGLExtraFunctions {
     Q_OBJECT
 
 private:
+    enum class ComputePass : uint { CacheDensitiesToSun, RenderVolumeWithCached, RenderVolumeWithoutCached };
+
     bool m_core{false};
     QMetaObject::Connection m_cleanup_connection;
 
@@ -39,7 +43,9 @@ private:
     float m_custom_delta_time{1.e-2f};
     QTimer m_update_timer;
     QElapsedTimer m_update_clock;
-    QElapsedTimer m_frame_timer;
+
+    qint64 m_last_frame_swap_ns;
+    QElapsedTimer m_frame_clock;
 
     QPointF m_last_mouse_pos;
     bool m_has_last_mouse_pos{false};
@@ -50,14 +56,15 @@ private:
     QOpenGLVertexArrayObject m_vao;
 
     uint m_samples{1u};
-    DisplayType m_display_type{DisplayType::TotalDensity};
-    QOpenGLTexture::Filter m_grid_texture_filter{QOpenGLTexture::Filter::Linear};
+    DisplayType m_display_type{DisplayType::Volumetric};
+    bool m_do_cache_distances_to_sun{true};
+    bool m_linear_grid_texture_sample{true};
     QVector3D m_scattering_coefs{10., 8., 3.};
     QVector3D m_sun_pos{0., 1.2, 0.};
 
     Camera m_camera;
     EulerianFluidGrid m_grid{
-        {8, 8, 8}
+        {64, 64, 64}
     };
     QOpenGLTexture* m_output_texture;
     QOpenGLTexture* m_grid_densities_texture;
@@ -73,6 +80,8 @@ public:
 
     uint getSamples() { return m_samples; }
     DisplayType getDisplayType() { return m_display_type; }
+    bool getLinearGridTextureSample() const { return m_linear_grid_texture_sample; }
+    bool getDoCacheDistancesToSun() const { return m_do_cache_distances_to_sun; }
     const QVector3D& getSunPos() const { return m_sun_pos; }
     const QVector3D& getScatteringCoefs() const { return m_scattering_coefs; }
 
@@ -101,6 +110,7 @@ protected:
 private:
     void cleanupGL();
     void uploadGridTexture();
+    void setGridTextureFilter();
     void recreateGridTexture();
     void recreateOutputTexture(int w, int h);
 
@@ -111,6 +121,16 @@ public slots:
 
     void setSamples(int _samples);
     void setDisplayType(DisplayType _type);
+    void setLinearGridTextureSample(bool _enabled);
+    bool toggleLinearGridTextureSample() {
+        setLinearGridTextureSample(!m_linear_grid_texture_sample);
+        return m_linear_grid_texture_sample;
+    }
+    void setDoCacheDistancesToSun(bool _enabled);
+    bool toggleDoCacheDistancesToSun() {
+        setDoCacheDistancesToSun(!m_do_cache_distances_to_sun);
+        return m_do_cache_distances_to_sun;
+    }
     void setScatteringCoefs(const QVector3D& _scattering_coefs);
     void setScatteringCoefsAxis(uint8_t axis, double v);
     void setSunPos(const QVector3D& _sun_pos);
@@ -143,6 +163,8 @@ signals:
 
     void samplesChanged(int _samples) const;
     void displayTypeChanged(DisplayType _type) const;
+    void doCacheDistancesToSunChanged(bool _enable) const;
+    void linearGridTextureSampleChanged(bool _do_linear) const;
     void scatteringCoefsChanged(const QVector3D& _scattering_coefs) const;
     void sunPosChanged(const QVector3D& _sun_pos) const;
 

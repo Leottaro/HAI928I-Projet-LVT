@@ -4,7 +4,6 @@
 #include "glScene.hpp"
 
 #include <array>
-#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
@@ -13,6 +12,7 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QDateTime>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -26,7 +26,6 @@
 #include <QVector3D>
 #include <QWidget>
 #include <QWidgetAction>
-#include <QDateTime>
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setWindowTitle("Water voxel wowow");
@@ -159,11 +158,17 @@ void MainWindow::buildRenderMenu() {
     }
     render_menu->addActions(type_group->actions());
 
-    QAction* grid_texture_filter = new QAction(m_scene->getUpdateLoopEnabled() ? tr("Disable Linear densities") : tr("Enable Linear Densities (Nearest)"));
-    connect(grid_texture_filter, &QAction::triggered, m_scene, [this, grid_texture_filter]() {
-        std::cout << "oulala pas fini" << std::endl; // TODO: finir ça
+    QAction* grid_texture_filter = new QAction(m_scene->getLinearGridTextureSample() ? tr("Disable Linear densities (Nearest)") : tr("Enable Linear Densities"));
+    connect(grid_texture_filter, &QAction::triggered, this, [this, grid_texture_filter]() {
+        grid_texture_filter->setText(m_scene->toggleLinearGridTextureSample() ? tr("Disable Linear densities (Nearest)") : tr("Enable Linear Densities"));
     });
     render_menu->addAction(grid_texture_filter);
+
+    QAction* cache_distance_to_sun = new QAction(m_scene->getDoCacheDistancesToSun() ? tr("Disable Cache Distances To Sun") : tr("Enable Cache Distances To Sun"));
+    connect(cache_distance_to_sun, &QAction::triggered, this, [this, cache_distance_to_sun]() {
+        cache_distance_to_sun->setText(m_scene->toggleDoCacheDistancesToSun() ? tr("Disable Cache Distances To Sun") : tr("Enable Cache Distances To Sun"));
+    });
+    render_menu->addAction(cache_distance_to_sun);
 
     buildDoubleSpinBoxRow<3>("Fluid Scattering Coefs", m_scene, &GLScene::scatteringCoefsChanged, this, [this](uint i, double v) { m_scene->setScatteringCoefsAxis(i, v); }, nullptr, render_menu);
 
@@ -196,7 +201,8 @@ void MainWindow::buildCameraMenu() {
     auto [pw, _] = buildDoubleSpinBoxRow<3>("Position", m_scene, &GLScene::camPosChanged, this, [this](uint i, double v) { m_scene->setCamPosAxis(i, v); }, nullptr, cam_menu);
     QWidget* position_widget = pw;
 
-    buildDoubleSpinBoxRow<1>("Fov", m_scene, &GLScene::camFovyChanged, this, [this](uint, double v) { m_scene->setCamFovy(glm::radians(v)); }, [](double rad) { return glm::degrees(rad); }, cam_menu, 0.1, 0.1, 179.9);
+    buildDoubleSpinBoxRow<
+        1>("Fov", m_scene, &GLScene::camFovyChanged, this, [this](uint, double v) { m_scene->setCamFovy(glm::radians(v)); }, [](double rad) { return glm::degrees(rad); }, cam_menu, 0.1, 0.1, 179.9);
 
     cam_menu->addSection(tr("Near/Far"));
     // TODO:
@@ -249,7 +255,7 @@ void MainWindow::buildGridMenu() {
     // TODO: viscosity, etc...
 
     QAction* update_loop_button = new QAction(m_scene->getUpdateLoopEnabled() ? tr("Disable update loop") : tr("Enable update loop"));
-    connect(update_loop_button, &QAction::triggered, m_scene, [this, update_loop_button]() {
+    connect(update_loop_button, &QAction::triggered, this, [this, update_loop_button]() {
         update_loop_button->setText(m_scene->toggleUpdateLoop() ? tr("Disable update loop") : tr("Enable update loop"));
     });
     grid_menu->addAction(update_loop_button);
@@ -264,7 +270,7 @@ void MainWindow::buildStatusBar() {
     std::filesystem::path perf_dir_path = std::filesystem::current_path();
     perf_dir_path.append("logs/perfs/");
     std::filesystem::create_directories(perf_dir_path);
-    
+
     QStatusBar* status_bar = statusBar();
 
     std::filesystem::path update_time_path = perf_dir_path;
@@ -281,7 +287,8 @@ void MainWindow::buildStatusBar() {
 
         if (m_update_log.is_open()) {
             m_update_log << getUpTimeSec() << "," << ms_time << "," //
-                << m_scene->size().width() << "," << m_scene->size().height() << "," << m_scene->getSamples() << "," << displayTypeToString(m_scene->getDisplayType()) << "," << m_scene->getGrid().getSize().x << "," << m_scene->getGrid().getSize().y << "," << m_scene->getGrid().getSize().z << std::endl;
+                         << m_scene->size().width() << "," << m_scene->size().height() << "," << m_scene->getSamples() << "," << displayTypeToString(m_scene->getDisplayType()) << ","
+                         << m_scene->getGrid().getSize().x << "," << m_scene->getGrid().getSize().y << "," << m_scene->getGrid().getSize().z << std::endl;
         }
     });
 
@@ -293,13 +300,14 @@ void MainWindow::buildStatusBar() {
     }
     QLabel* frame_label = new QLabel(status_bar);
     status_bar->addWidget(frame_label);
-     connect(m_scene, &GLScene::frameSwappedNs, this, [this, frame_label](uint64_t _frame_time_ns) {
+    connect(m_scene, &GLScene::frameSwappedNs, this, [this, frame_label](uint64_t _frame_time_ns) {
         float ms_time = static_cast<float>(_frame_time_ns) * 1.e-6;
         frame_label->setText(QString("Frame Time: ") + QString().setNum(ms_time, 'f', 2) + QString("ms"));
 
         if (m_frame_log.is_open()) {
             m_frame_log << getUpTimeSec() << "," << ms_time << "," //
-                << m_scene->size().width() << "," << m_scene->size().height() << "," << m_scene->getSamples() << "," << displayTypeToString(m_scene->getDisplayType()) << "," << m_scene->getGrid().getSize().x << "," << m_scene->getGrid().getSize().y << "," << m_scene->getGrid().getSize().z << std::endl;
+                        << m_scene->size().width() << "," << m_scene->size().height() << "," << m_scene->getSamples() << "," << displayTypeToString(m_scene->getDisplayType()) << ","
+                        << m_scene->getGrid().getSize().x << "," << m_scene->getGrid().getSize().y << "," << m_scene->getGrid().getSize().z << std::endl;
         }
     });
 }

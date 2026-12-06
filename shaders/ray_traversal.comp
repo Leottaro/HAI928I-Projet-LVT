@@ -23,7 +23,7 @@ uniform vec3 grid_pos;
 uniform vec3 grid_cell_dims;
 vec3 grid_max = grid_pos + grid_size * grid_cell_dims;
 
-uniform uint cache_densities_to_sun;
+uniform uint compute_pass; // 0 = CacheDensitiesToSun, 1 = RenderVolumeWithCached, 2 = RenderVolumeWithoutCached
 layout(location = 2, binding = 2, r32f) writeonly uniform image3D densities_to_sun;
 layout(location = 3, binding = 3) uniform sampler3D cached_densities_to_sun;
 
@@ -160,14 +160,14 @@ bool stepRayTraversal(inout VoxelTraversalData traversal) {
 // ==================================== RAY Traversal FUNCTIONS ===================================
 // ================================================================================================
 float sampleDensityGridRelative(vec3 p) {
-    return texture(grid_densities, p / vec3(grid_size)).r;
+    return texture(grid_densities, (p + 0.5) / vec3(grid_size)).r;
 }
 float sampleDensity(vec3 p) {
     return sampleDensityGridRelative((p - grid_pos) / grid_cell_dims);
 }
 
 float sampleSunTotalDensityRelative(vec3 p) {
-    return texture(cached_densities_to_sun, (p + 0.5) / vec3(grid_size + 1)).r;
+    return texture(cached_densities_to_sun, p / vec3(grid_size + 1)).r;
 }
 float sampleSunTotalDensity(vec3 p) {
     return sampleSunTotalDensityRelative((p - grid_pos) / grid_cell_dims);
@@ -201,11 +201,11 @@ float MIPRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
 }
 float TotalDensityRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
     float total_density = 0.;
-    
+
     VoxelTraversalData traversal;
     if (!initRayTraversal(_ray_origin, normalize(_ray_direction), traversal))
         return total_density;
-    
+
     vec3 p_in = traversal.origin + traversal.t_in * traversal.dir;
     float view_ray_density_in = sampleDensity(p_in);
     do {
@@ -214,7 +214,7 @@ float TotalDensityRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
         float view_ray_density_out = sampleDensity(p_out);
 
         float step_density = 0.5 * step_len * (view_ray_density_in + view_ray_density_out); // On suppose la densité in -> out linéaire. Dans ce cas, ∫_ti^to density dt = dt*ti + dt*0.5*(to-ti) = dt*0.5*(i+o)
-        
+
         total_density += step_density;
 
         p_in = p_out;
@@ -224,6 +224,10 @@ float TotalDensityRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
     return total_density;
 }
 
+float getTotalDensityToSun(vec3 p) {
+    return compute_pass == 1 ? sampleSunTotalDensity(p)
+                             : TotalDensityRayTraversal(p, normalize(sun_pos - p));
+}
 vec4 volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTraversalData traversal) {
     vec3 total_light = vec3(0.);
     float total_density = 0.;
@@ -239,12 +243,12 @@ vec4 volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTrav
     // en sah
     vec3 p_in = traversal.origin + traversal.t_in * traversal.dir;
     float view_ray_density_in = sampleDensity(p_in);
-    vec3 sun_ray_transmitance_in = exp(-scattering_coefs * sampleSunTotalDensity(p_in));
+    vec3 sun_ray_transmitance_in = exp(-scattering_coefs * getTotalDensityToSun(p_in));
     do {
         float step_len = traversal.t_out - traversal.t_in;
         vec3 p_out = traversal.origin + traversal.t_out * traversal.dir;
         float view_ray_density_out = sampleDensity(p_out);
-        vec3 sun_ray_transmitance_out = exp(-scattering_coefs * sampleSunTotalDensity(p_out));
+        vec3 sun_ray_transmitance_out = exp(-scattering_coefs * getTotalDensityToSun(p_out));
 
         float step_density = 0.5 * step_len * (view_ray_density_in + view_ray_density_out); // On suppose la densité in -> out linéaire. Dans ce cas, ∫_ti^to density dt = dt*ti + dt*0.5*(to-ti) = dt*0.5*(i+o)
         vec3 transmittance_view_in = exp(-scattering_coefs * total_density);
@@ -303,15 +307,8 @@ vec4 renderTexture(vec2 uv) {
 }
 
 void main() {
-    switch (cache_densities_to_sun) {
+    switch (compute_pass) {
         case 0u:
-            if (gl_GlobalInvocationID.z > 0) break;
-
-            ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
-            vec4 color = renderTexture(vec2(texel) * inv_screen);
-            imageStore(output_texture, texel, color);
-            break;
-        case 1u:
             if (any(greaterThan(gl_GlobalInvocationID.xyz, grid_size)))
                 break; // on break si voxel >= grid_size + 1. ie: voxel > grid_size
 
@@ -319,6 +316,14 @@ void main() {
             vec3 voxel_world_pos = grid_pos + vec3(voxel) * grid_cell_dims;
             float density = TotalDensityRayTraversal(voxel_world_pos,  normalize(sun_pos-voxel_world_pos));
             imageStore(densities_to_sun, voxel, vec4(density));
+            break;
+        case 1u:
+        case 2u:
+            if (gl_GlobalInvocationID.z > 0) break;
+
+            ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+            vec4 color = renderTexture(vec2(texel) * inv_screen);
+            imageStore(output_texture, texel, color);
             break;
         default:
             if (gl_GlobalInvocationID.z > 0) break;
