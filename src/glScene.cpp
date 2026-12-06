@@ -3,10 +3,14 @@
 #include "Grid.hpp"
 
 #include <memory>
+#include <qcolor.h>
+#include <qopenglext.h>
+#include <qopengltexture.h>
 #include <vector>
 
 #include <QElapsedTimer>
 #include <QOpenGLContext>
+#include <QOpenGLPixelTransferOptions>
 #include <QOpenGLTexture>
 #include <QVector3D>
 
@@ -95,6 +99,7 @@ void GLScene::initializeGL() {
 
     m_output_texture = new QOpenGLTexture(QOpenGLTexture::Target2D);
     m_grid_densities_texture = new QOpenGLTexture(QOpenGLTexture::Target3D);
+    m_grid_fluids_texture = new QOpenGLTexture(QOpenGLTexture::Target3D);
     m_densities_to_sun_texture = new QOpenGLTexture(QOpenGLTexture::Target3D);
 
     setGridsize(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
@@ -102,9 +107,15 @@ void GLScene::initializeGL() {
 }
 
 void GLScene::uploadGridTexture() {
-    if (!m_grid_densities_texture->isCreated())
+    if (!m_grid_densities_texture->isCreated() || !m_grid_fluids_texture->isCreated()) {
         recreateGridTexture();
+    }
+
     m_grid_densities_texture->setData(QOpenGLTexture::PixelFormat::Red, QOpenGLTexture::PixelType::Float32, m_grid.getDensity().getDataVector().data());
+
+    QOpenGLPixelTransferOptions options;
+    options.setAlignment(1);
+    m_grid_fluids_texture->setData(QOpenGLTexture::Red_Integer, QOpenGLTexture::UInt8, m_grid.getFluid().getDataVector().data(), &options);
 }
 
 void GLScene::setGridTextureFilter() {
@@ -114,6 +125,10 @@ void GLScene::setGridTextureFilter() {
     m_grid_densities_texture->setMinMagFilters(filter, filter);
     m_grid_densities_texture->setBorderColor(0, 0, 0, 1);
     m_grid_densities_texture->setWrapMode(QOpenGLTexture::ClampToBorder);
+
+    m_grid_fluids_texture->setMinMagFilters(QOpenGLTexture::Filter::Nearest, QOpenGLTexture::Filter::Nearest);
+    m_grid_fluids_texture->setBorderColor(0, 0, 0, 1);
+    m_grid_fluids_texture->setWrapMode(QOpenGLTexture::ClampToBorder);
 
     m_densities_to_sun_texture->setMinMagFilters(filter, filter);
     m_densities_to_sun_texture->setBorderColor(0, 0, 0, 1);
@@ -129,6 +144,14 @@ void GLScene::recreateGridTexture() {
     m_grid_densities_texture->setSize(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
     m_grid_densities_texture->setMipLevels(1);
     m_grid_densities_texture->allocateStorage();
+
+    if (m_grid_fluids_texture->isCreated())
+        m_grid_fluids_texture->destroy();
+    m_grid_fluids_texture->create();
+    m_grid_fluids_texture->setFormat(QOpenGLTexture::R8U);
+    m_grid_fluids_texture->setSize(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
+    m_grid_fluids_texture->setMipLevels(1);
+    m_grid_fluids_texture->allocateStorage();
 
     if (m_densities_to_sun_texture->isCreated())
         m_densities_to_sun_texture->destroy();
@@ -163,7 +186,7 @@ void GLScene::paintGL() {
     QOpenGLExtraFunctions *f = QOpenGLContext::currentContext()->extraFunctions();
 
     f->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
+    
     if (m_grid_updated) {
         uploadGridTexture();
         m_grid_updated = false;
@@ -172,7 +195,7 @@ void GLScene::paintGL() {
     m_compute_program->bind();
 
     // Compute - Uniforms
-    f->glBindImageTexture(0, m_output_texture->textureId(), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
+    f->glBindImageTexture(0, m_output_texture->textureId(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA8);
     f->glUniform1ui(m_compute_program->uniformLocation("n_samples"), m_samples);
     f->glUniform1ui(m_compute_program->uniformLocation("display_type"), static_cast<uint>(m_display_type));
     m_compute_program->setUniformValue("scattering_coefs", m_scattering_coefs);
@@ -183,7 +206,8 @@ void GLScene::paintGL() {
     m_compute_program->setUniformValue("viewproj_inverse", (m_camera.getProjection() * m_camera.getView()).inverted());
     m_compute_program->setUniformValue("inv_screen", QVector2D{static_cast<float>(1. / size().width()), static_cast<float>(1. / size().height())});
 
-    m_grid_densities_texture->bind(1);
+    m_grid_densities_texture->bind(3);
+    m_grid_fluids_texture->bind(4);
     f->glUniform3ui(m_compute_program->uniformLocation("grid_size"), m_grid.getSize()[0], m_grid.getSize()[1], m_grid.getSize()[2]);
     m_compute_program->setUniformValue("grid_pos", glm_to_QVector(m_grid.getWorldPos()));
     m_compute_program->setUniformValue("grid_cell_dims", glm_to_QVector(m_grid.getWorldCellSize()));
@@ -191,14 +215,14 @@ void GLScene::paintGL() {
     if (m_display_type == DisplayType::Volumetric && m_do_cache_distances_to_sun) {
         // Compute - densities to sun
         f->glUniform1ui(m_compute_program->uniformLocation("compute_pass"), static_cast<uint>(ComputePass::CacheDensitiesToSun));
-        f->glBindImageTexture(2, m_densities_to_sun_texture->textureId(), 0, GL_TRUE, 0, GL_WRITE_ONLY, GL_R32F);
+        f->glBindImageTexture(1, m_densities_to_sun_texture->textureId(), 0, GL_TRUE, 0, GL_WRITE_ONLY, GL_R32F);
         f->glDispatchCompute((m_grid.getSize().x + 8) / 8, (m_grid.getSize().y + 8) / 8, m_grid.getSize().z + 1);
         f->glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
     }
 
     // Compute - render volume
     f->glUniform1ui(m_compute_program->uniformLocation("compute_pass"), static_cast<uint>(m_do_cache_distances_to_sun ? ComputePass::RenderVolumeWithCached : ComputePass::RenderVolumeWithoutCached));
-    m_densities_to_sun_texture->bind(3);
+    m_densities_to_sun_texture->bind(2);
     f->glDispatchCompute((m_output_texture->width() + 7) / 8, (m_output_texture->height() + 7) / 8, 1);
     f->glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
@@ -208,12 +232,10 @@ void GLScene::paintGL() {
     m_display_program->bind();
     QOpenGLVertexArrayObject::Binder vao(&m_vao);
     m_output_texture->bind(0);
-    f->glDrawArrays(GL_TRIANGLES, 0, 6);
+    f->glDrawArrays(GL_TRIANGLES, 0, 3);
     m_display_program->release();
 
     f->glFinish();
-
-    emit frameSwappedNs(timer.nsecsElapsed());
 }
 
 void GLScene::resizeGL(int w, int h) {
@@ -228,6 +250,7 @@ void GLScene::cleanupGL() {
     m_compute_program.reset(nullptr);
     m_display_program.reset(nullptr);
     m_grid_densities_texture->destroy();
+    m_grid_fluids_texture->destroy();
     m_output_texture->destroy();
     m_vao.destroy();
     doneCurrent();

@@ -2,6 +2,7 @@
 
 #include "glm/ext/vector_int3.hpp"
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <glm/glm.hpp>
 #include <qvector3d.h>
@@ -212,7 +213,7 @@ class EulerianFluidGrid {
     GridBase<float> m_velocity_y;
     GridBase<float> m_velocity_z;
 
-    GridBase<bool> m_fluid;  // A grid that stores if the cell is fluid or not (ie not solid walls)
+    GridBase<uint8_t> m_fluid;  // A grid that stores if the cell is fluid or not (ie not solid walls)
 
 public:
     //       ___             _               _
@@ -230,7 +231,7 @@ public:
         m_velocity_x(p_size - glm::uvec3(1, 0, 0), 0.f),
         m_velocity_y(p_size - glm::uvec3(0, 1, 0), 0.f),
         m_velocity_z(p_size - glm::uvec3(0, 0, 1), 0.f),
-        m_fluid(p_size, true)
+        m_fluid(p_size, 0)
         {}
     EulerianFluidGrid(uint p_size_x, uint p_size_y, uint p_size_z) : EulerianFluidGrid(glm::uvec3{p_size_x, p_size_y, p_size_z}) {}
     EulerianFluidGrid(uint p_size) : EulerianFluidGrid(glm::uvec3{p_size, p_size, p_size}) {}
@@ -249,6 +250,14 @@ public:
 
     inline GridBase<float> & getDensity() {
         return m_density;
+    }
+
+    inline const GridBase<uint8_t> & getFluid() const {
+        return m_fluid;
+    }
+
+    inline GridBase<uint8_t> & getFluid() {
+        return m_fluid;
     }
 
     inline const GridBase<float> & getPressure() const {
@@ -284,7 +293,7 @@ public:
     }
 
     inline bool isCellFluid(const glm::ivec3 & p_cell) const {
-        return m_fluid.getCellOrElse(p_cell, false);
+        return m_fluid.getCellOrElse(p_cell, 0u) != 0u;
     }
 
     float getCellDivergence(const glm::uvec3 & p_cell_index) const;

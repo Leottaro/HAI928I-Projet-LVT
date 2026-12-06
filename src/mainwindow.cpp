@@ -250,6 +250,8 @@ void MainWindow::buildGridMenu() {
     reset_grid_action->setDefaultWidget(reset_grid_widget);
     grid_menu->addAction(reset_grid_action);
 
+    // TODO: start pattern
+
     grid_menu->addSection(tr("Simulation"));
 
     // TODO: viscosity, etc...
