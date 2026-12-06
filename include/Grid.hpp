@@ -101,6 +101,18 @@ public:
     //     | _| || | ' \/ _|  _| / _ \ ' \/ _` | |
     //     |_| \_,_|_||_\__|\__|_\___/_||_\__,_|_|
     //
+    inline void setEachCell(const std::function<CellData(const glm::uvec3 &)> p_function) {
+        glm::uvec3 cell_pos;
+        for (cell_pos.z = 0; cell_pos.z < m_size.z; cell_pos.z++) {
+            for (cell_pos.y = 0; cell_pos.y < m_size.y; cell_pos.y++) {
+                for (cell_pos.x = 0; cell_pos.x < m_size.x; cell_pos.x++) {
+                    size_t i = cellPosToIndex(cell_pos);
+                    m_data[i] = p_function(cell_pos);
+                }
+            }
+        }
+    }
+
     inline void forEachCell(const std::function<void(CellData&)>& p_function) {
         for (size_t i = 0; i < getCellCount(); i++)
             p_function(m_data[i]);
@@ -179,7 +191,7 @@ class EulerianFluidGrid {
     // Data
     // Static grids that shouldn't change through the simulation (or at least through a simulation step)
     GridBase<bool> m_fluid;  // A grid that stores if the cell is fluid or not (ie not solid walls)
-    GridBase<uint8_t> m_neighbor_count;  // The number of fluid neighbors to each cell 
+    GridBase<uint8_t> m_neighbor_count;  // The number of fluid neighbors to each cell
 
     // Variable grids commonly used in the simulation
     GridBase<float> m_density;

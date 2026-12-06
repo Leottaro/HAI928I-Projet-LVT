@@ -1,10 +1,11 @@
 #include "Grid.hpp"
+#include "glm/ext/vector_uint3.hpp"
 #include <iostream>
 #include <functional>
 
 
 /*
-TODO list : 
+TODO list :
 - Make a version of ForEachCell that uses the return value of the function instead of a pointer (probably won't change much)
 - Make pressure solver use density (how ?)
 - Incomplete Cholesky (HOW ?)
@@ -16,6 +17,7 @@ const float AIR_DENSITY = 0.02f;  // in g/mL  (greater than real density to simp
 
 
 
+// Interpolate a 3D based grid
 float sample(const GridBase<float> & p_field, const glm::vec3 & p_position, const float p_default) {
     glm::ivec3 cell_position = glm::floor(p_position);
     glm::vec3 t = p_position - glm::vec3(cell_position);
@@ -42,10 +44,13 @@ float sample(const GridBase<float> & p_field, const glm::vec3 & p_position, cons
 }
 
 
+// Convert the % of water of the cell into physical density used for formulas
 float getPhysicalDensity(const float d) {
     return lerp(AIR_DENSITY, WATER_DENSITY, std::clamp(d, 0.f, 1.f));
 }
 
+
+// Iterate over neighbors of a cell
 void forEachNeighbor(const glm::uvec3 & cell, const std::function<void(const glm::uvec3 &)> f) {
     glm::uvec3 neighbor = cell;
 
@@ -69,10 +74,11 @@ void forEachNeighbor(const glm::uvec3 & cell, const std::function<void(const glm
 }
 
 
+
 void EulerianFluidGrid::updateNeighborCount(){
-    m_neighbor_count.forEachCell(
-        [&](const glm::uvec3 & cell, uint8_t & neighbor_count) {
-            neighbor_count = 0;
+    m_neighbor_count.setEachCell(
+        [&](const glm::uvec3 & cell) {
+            uint8_t neighbor_count = 0;
 
             neighbor_count += isCellFluid(glm::ivec3(cell) + glm::ivec3(+1, 0, 0)) ? 1 : 0;
             neighbor_count += isCellFluid(glm::ivec3(cell) + glm::ivec3(-1, 0, 0)) ? 1 : 0;
@@ -80,11 +86,14 @@ void EulerianFluidGrid::updateNeighborCount(){
             neighbor_count += isCellFluid(glm::ivec3(cell) + glm::ivec3(0, -1, 0)) ? 1 : 0;
             neighbor_count += isCellFluid(glm::ivec3(cell) + glm::ivec3(0, 0, +1)) ? 1 : 0;
             neighbor_count += isCellFluid(glm::ivec3(cell) + glm::ivec3(0, 0, -1)) ? 1 : 0;
+
+            return neighbor_count;
         }
     );
 }
 
 
+// Sample the velocity in between cell indices
 glm::vec3 EulerianFluidGrid::sampleVelocity(const glm::vec3 & p_position) const {
     return glm::vec3(
         sample(m_velocity_x, p_position - glm::vec3(0.5f, 0.0f, 0.0f), 0.f),
@@ -108,6 +117,7 @@ GridBase<float> EulerianFluidGrid::advect(const GridBase<float> & p_field, const
 }
 
 
+// TODO : Replace with mem::copy
 void replace(GridBase<float> & p_old_field, const GridBase<float> & p_new_field) {
     // p_old_field.getDataVector() = p_new_field.getDataVector();
     // p_old_field = p_new_field;
@@ -145,18 +155,18 @@ void EulerianFluidGrid::integrateVelocity(float p_delta_time) {
         }
     );
 
-    // Some turbines
-    m_velocity_x.forEachCell(
-        [p_delta_time](const glm::uvec3 & p_cell, float & p_velocity) {
-            if (p_cell.x != 32 or p_cell.y != 32 or p_cell.z != 32){
-                return;
-            }
-
-            float acceleration = 0.f;  // in m.s-2
-            acceleration += 1000.f;
-            p_velocity += acceleration * p_delta_time;
-        }
-    );
+    // Some hardcoded turbine to make sure the fluid moves
+    // m_velocity_x.forEachCell(
+    //     [p_delta_time](const glm::uvec3 & p_cell, float & p_velocity) {
+    //         if (p_cell.x != 32 or p_cell.y != 32 or p_cell.z != 32){
+    //             return;
+    //         }
+    //
+    //         float acceleration = 0.f;  // in m.s-2
+    //         acceleration += 100.f;
+    //         p_velocity += acceleration * p_delta_time;
+    //     }
+    // );
 }
 
 
@@ -220,8 +230,27 @@ SurroundingPressureData EulerianFluidGrid::getCellSurroundingPressureData(const 
 
 
 void EulerianFluidGrid::computeConductance() {
-    m_conductance_x.forEachCell([](const glm::uvec3 & cell, float & conductance){
-        
+    // the inverse of the physical density at the face between cells (so average of the two cells)
+
+    m_conductance_x.setEachCell([&](const glm::uvec3 & cell){
+        glm::uvec3 neighbor = cell;
+        neighbor.x += 1u;
+        if (not isCellFluid(cell) or not isCellFluid(neighbor)) return 0.f;
+        return 2.f / (getPhysicalDensity(m_density.getCell(cell)) + getPhysicalDensity(m_density.getCell(neighbor)));
+    });
+
+    m_conductance_y.setEachCell([&](const glm::uvec3 & cell){
+        glm::uvec3 neighbor = cell;
+        neighbor.y += 1u;
+        if (not isCellFluid(cell) or not isCellFluid(neighbor)) return 0.f;
+        return 2.f / (getPhysicalDensity(m_density.getCell(cell)) + getPhysicalDensity(m_density.getCell(neighbor)));
+    });
+
+    m_conductance_z.setEachCell([&](const glm::uvec3 & cell){
+        glm::uvec3 neighbor = cell;
+        neighbor.z += 1u;
+        if (not isCellFluid(cell) or not isCellFluid(neighbor)) return 0.f;
+        return 2.f / (getPhysicalDensity(m_density.getCell(cell)) + getPhysicalDensity(m_density.getCell(neighbor)));
     });
 }
 
