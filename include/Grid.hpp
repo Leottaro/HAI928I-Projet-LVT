@@ -2,6 +2,7 @@
 
 #include "glm/ext/vector_int3.hpp"
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <glm/glm.hpp>
 #include <qvector3d.h>
@@ -204,7 +205,7 @@ class EulerianFluidGrid {
 
     // Data
     // Static grids that shouldn't change through the simulation (or at least through a simulation step)
-    GridBase<bool> m_fluid;  // A grid that stores if the cell is fluid or not (ie not solid walls)
+    GridBase<uint8_t> m_fluid;  // A grid that stores if the cell is fluid or not (ie not solid walls)
     GridBase<uint8_t> m_neighbor_count;  // The number of fluid neighbors to each cell
 
     // Variable grids commonly used in the simulation
@@ -237,7 +238,7 @@ public:
         m_world_pos({-0.5f, -0.5f, -0.5f}),
         m_world_cell_size(1.f / p_size.x, 1.f / p_size.y, 1.f / p_size.z),
 
-        m_fluid(p_size, true),
+        m_fluid(p_size, 1u),
         m_neighbor_count(p_size, 0),
 
         m_density(p_size, 0.f),
@@ -252,6 +253,7 @@ public:
         m_conductance_z(p_size - glm::uvec3(0, 0, 1), 0.f),
         m_divergence(p_size, glm::vec3(0.f, 0.f, 0.f))
     {
+        m_fluid.getCellRef({1, 1, 1}) = 0u;
         updateNeighborCount();
     }
     EulerianFluidGrid(uint p_size_x, uint p_size_y, uint p_size_z) : EulerianFluidGrid(glm::uvec3{p_size_x, p_size_y, p_size_z}) {}
@@ -271,6 +273,14 @@ public:
 
     inline GridBase<float> & getDensity() {
         return m_density;
+    }
+
+    inline const GridBase<uint8_t> & getFluid() const {
+        return m_fluid;
+    }
+
+    inline GridBase<uint8_t> & getFluid() {
+        return m_fluid;
     }
 
     inline const GridBase<float> & getPressure() const {
@@ -306,7 +316,7 @@ public:
     }
 
     inline bool isCellFluid(const glm::ivec3 & p_cell) const {
-        return m_fluid.getCellOrElse(p_cell, false);
+        return m_fluid.getCellOrElse(p_cell, 0u) != 0u;
     }
 
     float computeFluidVolume() const;

@@ -2,18 +2,23 @@
 
 #include "glScene.hpp"
 
+#include <fstream>
 #include <limits>
 
 #include <QDoubleSpinBox>
+#include <QElapsedTimer>
 #include <QMainWindow>
 #include <QSpinBox>
-
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
 private:
     GLScene* m_scene;
+
+    QElapsedTimer m_uptime;
+    std::ofstream m_update_log;
+    std::ofstream m_frame_log;
 
 public:
     MainWindow(QWidget* parent = nullptr);
@@ -41,7 +46,11 @@ private:
                                                                    int range_min = std::numeric_limits<int>::min(),
                                                                    int range_max = std::numeric_limits<int>::max());
 
+    float getUpTimeSec() const { return static_cast<float>(m_uptime.nsecsElapsed()) * 1.e-9f; }
+
     void buildRenderMenu();
     void buildCameraMenu();
     void buildGridMenu();
+
+    void buildStatusBar();
 };

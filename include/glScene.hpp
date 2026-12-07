@@ -3,6 +3,7 @@
 #include "Camera.hpp"
 #include "Grid.hpp"
 
+#include <cstdint>
 #include <memory>
 
 #include <QElapsedTimer>
@@ -12,6 +13,7 @@
 #include <QMouseEvent>
 #include <QOpenGLExtraFunctions>
 #include <QOpenGLShaderProgram>
+#include <QOpenGLTexture>
 #include <QOpenGLVertexArrayObject>
 #include <QOpenGLWidget>
 #include <QTimer>
@@ -20,15 +22,20 @@
 #include <QWheelEvent>
 #include <QWidget>
 
-enum class DisplayType: uint { AIP, MIP, TotalDensity, Volumetric, __COUNT };
+enum class DisplayType : uint { AIP, MIP, TotalDensity, Volumetric, __COUNT };
 inline static constexpr uint NB_DISPLAY_TYPE{static_cast<uint>(DisplayType::__COUNT)};
 inline static constexpr std::array<const char*, NB_DISPLAY_TYPE> DISPLAY_TYPES_STR{"AIP", "MIP", "TotalDensity", "Volumetric"};
+inline static constexpr const char* displayTypeToString(DisplayType _type) {
+    return DISPLAY_TYPES_STR[static_cast<uint>(_type)];
+}
 
 class GLScene : public QOpenGLWidget,
                 protected QOpenGLExtraFunctions {
     Q_OBJECT
 
 private:
+    enum class ComputePass : uint { CacheDensitiesToSun, RenderVolumeWithCached, RenderVolumeWithoutCached };
+
     bool m_core{false};
     QMetaObject::Connection m_cleanup_connection;
 
@@ -37,16 +44,21 @@ private:
     QTimer m_update_timer;
     QElapsedTimer m_update_clock;
 
+    qint64 m_last_frame_swap_ns;
+    QElapsedTimer m_frame_clock;
+
     QPointF m_last_mouse_pos;
     bool m_has_last_mouse_pos{false};
-    // Free-cam: keys currently held + a timer that moves the camera while any is down.
     QSet<int> m_pressed_keys;
 
-    std::unique_ptr<QOpenGLShaderProgram> m_program;
+    std::unique_ptr<QOpenGLShaderProgram> m_compute_program;
+    std::unique_ptr<QOpenGLShaderProgram> m_display_program;
     QOpenGLVertexArrayObject m_vao;
 
     uint m_samples{1u};
     DisplayType m_display_type{DisplayType::Volumetric};
+    bool m_do_cache_distances_to_sun{true};
+    bool m_linear_grid_texture_sample{true};
     QVector3D m_scattering_coefs{10., 8., 3.};
     QVector3D m_sun_pos{0., 1.2, 0.};
 
@@ -54,7 +66,10 @@ private:
     EulerianFluidGrid m_grid{
         {32, 32, 32}
     };
-    GLuint m_grid_texture{0};
+    QOpenGLTexture* m_output_texture;
+    QOpenGLTexture* m_grid_densities_texture;
+    QOpenGLTexture* m_grid_fluids_texture;
+    QOpenGLTexture* m_densities_to_sun_texture;
     bool m_grid_updated{true};
 
 public:
@@ -66,6 +81,8 @@ public:
 
     uint getSamples() { return m_samples; }
     DisplayType getDisplayType() { return m_display_type; }
+    bool getLinearGridTextureSample() const { return m_linear_grid_texture_sample; }
+    bool getDoCacheDistancesToSun() const { return m_do_cache_distances_to_sun; }
     const QVector3D& getSunPos() const { return m_sun_pos; }
     const QVector3D& getScatteringCoefs() const { return m_scattering_coefs; }
 
@@ -93,7 +110,10 @@ protected:
 
 private:
     void cleanupGL();
-    void uploadGrid();
+    void uploadGridTexture();
+    void setGridTextureFilter();
+    void recreateGridTexture();
+    void recreateOutputTexture(int w, int h);
 
 public slots:
     void updateObjects();
@@ -104,6 +124,16 @@ public slots:
 
     void setSamples(int _samples);
     void setDisplayType(DisplayType _type);
+    void setLinearGridTextureSample(bool _enabled);
+    bool toggleLinearGridTextureSample() {
+        setLinearGridTextureSample(!m_linear_grid_texture_sample);
+        return m_linear_grid_texture_sample;
+    }
+    void setDoCacheDistancesToSun(bool _enabled);
+    bool toggleDoCacheDistancesToSun() {
+        setDoCacheDistancesToSun(!m_do_cache_distances_to_sun);
+        return m_do_cache_distances_to_sun;
+    }
     void setScatteringCoefs(const QVector3D& _scattering_coefs);
     void setScatteringCoefsAxis(uint8_t axis, double v);
     void setSunPos(const QVector3D& _sun_pos);
@@ -124,12 +154,20 @@ public slots:
 
     void setGridsize(uint x, uint y, uint z);
     void setUpdateLoopEnabled(bool _enabled);
-    bool toggleUpdateLoop() { setUpdateLoopEnabled(!m_update_loop_enabled); return m_update_loop_enabled; }
+    bool toggleUpdateLoop() {
+        setUpdateLoopEnabled(!m_update_loop_enabled);
+        return m_update_loop_enabled;
+    }
     void setCustomDeltaTime(float _delta_time);
 
 signals:
+    void objectUpdatedNs(uint64_t _update_time_ns) const;
+    void frameSwappedNs(uint64_t _frame_time_ns) const;
+
     void samplesChanged(int _samples) const;
     void displayTypeChanged(DisplayType _type) const;
+    void doCacheDistancesToSunChanged(bool _enable) const;
+    void linearGridTextureSampleChanged(bool _do_linear) const;
     void scatteringCoefsChanged(const QVector3D& _scattering_coefs) const;
     void sunPosChanged(const QVector3D& _sun_pos) const;
 
