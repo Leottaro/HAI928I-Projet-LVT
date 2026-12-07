@@ -331,7 +331,11 @@ void GLScene::setCamElasticity(float _elasticity) {
 void GLScene::setGridsize(uint x, uint y, uint z) {
     m_grid = EulerianFluidGrid(x, y, z);
     m_grid_updated = true;
-    m_grid.randomizeDensity();
+    
+    //m_grid.setDensity(0.3f);
+    //m_grid.randomizeDensity();
+    m_grid.topHalfPreset();
+
     emit gridSizeChanged(m_grid.getSize());
     // m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = 0.f; });
     // m_grid.forEachCell([](size_t, const glm::uvec3 &_pos, float &_density) { _density = _pos.x == 0 || _pos.y == 0 || _pos.z == 0; });

@@ -85,6 +85,14 @@ public:
         ;
     }
 
+    inline CellData getCellClamped(const glm::uvec3 & p_cell) const {
+        return getCell(glm::uvec3(
+            p_cell.x >= 3 * m_size.x ? 0 : (p_cell.x >= m_size.x ? m_size.x - 1 : p_cell.x),
+            p_cell.y >= 3 * m_size.y ? 0 : (p_cell.y >= m_size.y ? m_size.y - 1 : p_cell.y),
+            p_cell.z >= 3 * m_size.z ? 0 : (p_cell.z >= m_size.z ? m_size.z - 1 : p_cell.z)
+        ));
+    }
+
     inline const CellData & getCellRef(const glm::uvec3 & p_cell_pos) const{
         return m_data[cellPosToIndex(p_cell_pos)];
     }
@@ -114,6 +122,11 @@ public:
     }
 
     inline void forEachCell(const std::function<void(CellData&)>& p_function) {
+        for (size_t i = 0; i < getCellCount(); i++)
+            p_function(m_data[i]);
+    }
+
+    inline void forEachCell(const std::function<void(const CellData&)>& p_function) const {
         for (size_t i = 0; i < getCellCount(); i++)
             p_function(m_data[i]);
     }
@@ -172,7 +185,7 @@ float sample(const GridBase<float> & p_field, const glm::vec3 & p_position, cons
 
 
 struct SurroundingPressureData {
-    float density;
+    float conductance;
     float weighted_pressure;
 };
 
@@ -186,6 +199,7 @@ class EulerianFluidGrid {
 
     // Physics property
     float m_voxel_size;
+    float m_target_water;
     // float m_density;
 
     // Data
@@ -295,6 +309,8 @@ public:
         return m_fluid.getCellOrElse(p_cell, false);
     }
 
+    float computeFluidVolume() const;
+
     inline uint getCellFluidNeighborsCount(const glm::ivec3 & p_cell) const {
         uint count = 0u;
         count += isCellFluid(p_cell + glm::ivec3(-1, 0, 0)) ? 1 : 0;
@@ -328,7 +344,7 @@ public:
 
 
     // Move around all quantities of the fluid
-    GridBase<float> advect(const GridBase<float> & p_field, const float p_delta_time, const glm::vec3 & p_offset) const;
+    GridBase<float> advect(const GridBase<float> & p_field, const float p_delta_time, const glm::vec3 & p_offset, const bool clamp) const;
     void advection(float _p_delta_time);
 
 
@@ -340,6 +356,7 @@ public:
     void solvePressure(const float p_delta_time);
     void projection(const float p_delta_time);
 
+    void beginStep();
     void endStep();
 
     //       ___  _   _
@@ -361,5 +378,15 @@ public:
                 density = p_density;
             }
         );
+    }
+
+    void topHalfPreset() {
+        m_density.setEachCell(
+            [&](const glm::uvec3 & cell){
+                return cell.y > m_size.y / 2 ? 1.f : 0.f;
+            }
+        );
+
+        m_target_water = computeFluidVolume();
     }
 };

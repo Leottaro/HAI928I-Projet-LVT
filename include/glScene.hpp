@@ -52,7 +52,7 @@ private:
 
     Camera m_camera;
     EulerianFluidGrid m_grid{
-        {64, 64, 64}
+        {32, 32, 32}
     };
     GLuint m_grid_texture{0};
     bool m_grid_updated{true};

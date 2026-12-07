@@ -1,0 +1,4 @@
+#let slide(body) = {
+  
+  body
+}
