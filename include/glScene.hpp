@@ -57,14 +57,14 @@ private:
 
     uint m_samples{1u};
     DisplayType m_display_type{DisplayType::Volumetric};
-    bool m_do_cache_distances_to_sun{true};
-    bool m_linear_grid_texture_sample{true};
+    bool m_do_cache_distances_to_sun{false};
+    bool m_linear_grid_texture_sample{false};
     QVector3D m_scattering_coefs{10., 8., 3.};
     QVector3D m_sun_pos{0., 1.2, 0.};
 
     Camera m_camera;
     EulerianFluidGrid m_grid{
-        {32, 32, 32}
+        {4, 4, 4}
     };
     QOpenGLTexture* m_output_texture;
     QOpenGLTexture* m_grid_densities_texture;

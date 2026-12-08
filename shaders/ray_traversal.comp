@@ -92,8 +92,10 @@ struct VoxelTraversalData {
     uvec3 step;
 
     vec3 origin, dir, inv_dir, sgn_dir;
+    
     float t_in, t_out;
     uint axis_in, axis_out;
+    vec3 p_in, p_out;
 };
 uint getStepAxis(in vec3 t_max) {
     return t_max.x < t_max.y && t_max.x < t_max.z ? 0u : t_max.x >= t_max.y && t_max.y < t_max.z ? 1u : 2u;
@@ -144,20 +146,26 @@ bool initRayTraversal(vec3 _ray_origin, vec3 _ray_dir, out VoxelTraversalData tr
     traversal.step = uvec3(ivec3(traversal.sgn_dir));
 
     traversal.axis_in = axis_enter;
-    traversal.axis_out = getStepAxis(traversal.t_max);
     traversal.t_in = 0.;
+    traversal.p_in = traversal.origin;
+
+    traversal.axis_out = getStepAxis(traversal.t_max);
     traversal.t_out = traversal.t_max[traversal.axis_out];
+    traversal.p_out = traversal.origin + traversal.t_out * traversal.dir;
 
     return true;
 }
 bool stepRayTraversal(inout VoxelTraversalData traversal) {
+    traversal.axis_in = traversal.axis_out;
+    traversal.t_in = traversal.t_out;
+    traversal.p_in = traversal.p_out;
+
     traversal.current_cell_pos[traversal.axis_out] += traversal.step[traversal.axis_out];
     traversal.t_max[traversal.axis_out] += traversal.t_delta[traversal.axis_out];
-
-    traversal.axis_in = traversal.axis_out;
+    
     traversal.axis_out = getStepAxis(traversal.t_max);
-    traversal.t_in = traversal.t_out;
     traversal.t_out = traversal.t_max[traversal.axis_out];
+    traversal.p_out = traversal.origin + traversal.t_out * traversal.dir;
 
     return !any(greaterThanEqual(traversal.current_cell_pos, grid_size));
 }
@@ -199,7 +207,7 @@ bool isFluid(vec3 p) {
 }
 
 float sampleSunTotalDensityRelative(vec3 p) {
-    return texture(cached_densities_to_sun, p / vec3(grid_size + 1)).r;
+    return texture(cached_densities_to_sun, (p + 0.5) / vec3(grid_size + 1)).r;
 }
 float sampleSunTotalDensity(vec3 p) {
     return sampleSunTotalDensityRelative((p - grid_pos) / grid_cell_dims);
@@ -238,18 +246,15 @@ float TotalDensityRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
     if (!initRayTraversal(_ray_origin, _ray_direction, traversal))
         return total_density;
 
-    vec3 p_in = traversal.origin + traversal.t_in * traversal.dir;
-    float view_ray_density_in = sampleDensity(p_in);
+    float view_ray_density_in = sampleDensity(traversal.p_in);
     do {
         float step_len = traversal.t_out - traversal.t_in;
-        vec3 p_out = traversal.origin + traversal.t_out * traversal.dir;
-        float view_ray_density_out = sampleDensity(p_out);
+        float view_ray_density_out = sampleDensity(traversal.p_out);
 
         float step_density = 0.5 * step_len * (view_ray_density_in + view_ray_density_out); // On suppose la densité in -> out linéaire. Dans ce cas, ∫_ti^to density dt = dt*ti + dt*0.5*(to-ti) = dt*0.5*(i+o)
 
         total_density += step_density;
 
-        p_in = p_out;
         view_ray_density_in = view_ray_density_out;
     } while (stepRayTraversal(traversal));
 
@@ -276,30 +281,34 @@ vec4 volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTrav
     // merci cem yuskel : https://www.youtube.com/watch?v=y4KdxaMC69w&t=3541s
     // merci ça : https://www.scratchapixel.com/lessons/3d-basic-rendering/volume-rendering-for-developers/intro-volume-rendering.html
     // en sah
-    vec3 p_in = traversal.origin + traversal.t_in * traversal.dir;
-    float view_ray_density_in = sampleDensity(p_in);
-    vec3 sun_ray_transmitance_in = exp(-scattering_coefs * getTotalDensityToSun(p_in));
+    float view_ray_density_in = sampleDensity(traversal.p_in);
+    float sun_density_in = getTotalDensityToSun(traversal.p_in);
     do {
         if (!isFluidGridRelative(traversal.current_cell_pos)) {
             background_color.rgb = NON_FLUID_COLOR;
             break;
         }
         float step_len = traversal.t_out - traversal.t_in;
-        vec3 p_out = traversal.origin + traversal.t_out * traversal.dir;
-        float view_ray_density_out = sampleDensity(p_out);
-        vec3 sun_ray_transmitance_out = exp(-scattering_coefs * getTotalDensityToSun(p_out));
-
+        float view_ray_density_out = sampleDensity(traversal.p_out);
+        float sun_density_out = getTotalDensityToSun(traversal.p_out);
+        
         float step_density = 0.5 * step_len * (view_ray_density_in + view_ray_density_out); // On suppose la densité in -> out linéaire. Dans ce cas, ∫_ti^to density dt = dt*ti + dt*0.5*(to-ti) = dt*0.5*(i+o)
-        vec3 transmittance_seg = exp(-scattering_coefs * step_density);
-        vec3 transmittance_sun = 0.5 * (sun_ray_transmitance_in + sun_ray_transmitance_out);
+        
+        vec3 sun_transmittance_in  = scattering_coefs * sun_density_in;
+        vec3 sun_transmittance_out = scattering_coefs * (sun_density_out + step_density); // + step_density car la lumière au point out est atténuée par le segment d'eau in -> out
+        vec3 sun_transmittance_step = sun_transmittance_out - sun_transmittance_in;
+        vec3 avg_sun_light = mix(
+            (exp(-sun_transmittance_in) - exp(-sun_transmittance_out)) / sun_transmittance_step, // Si T_step != 0, on a: ∫_t=ti^to e^(-T_in + t*T_step) dt = ( e^-T_in - e^-T_out ) / T_step
+            exp(-0.5 * (sun_transmittance_in + sun_transmittance_out)), // Sinon, on a: ∫_t=ti^to e^(-T_in) dt = e^-T_in - e^-T_out. MARCHE PAS, JE TENTE LA MOYENNE, ÇA MARCHE OMG
+            lessThan(abs(sun_transmittance_step), vec3(1e-4))
+        );
 
-        accumulated_light += view_transmittance * (1. - transmittance_seg) * transmittance_sun;
-        view_transmittance *= transmittance_seg;
         total_density += step_density;
+        accumulated_light += scattering_coefs * view_transmittance * step_density * avg_sun_light;
+        view_transmittance *= exp(-scattering_coefs * step_density);
 
-        p_in = p_out;
         view_ray_density_in = view_ray_density_out;
-        sun_ray_transmitance_in = sun_ray_transmitance_out;
+        sun_density_in = sun_density_out;
     } while (stepRayTraversal(traversal));
 
     background_color.rgb = accumulated_light + view_transmittance * background_color.rgb;
