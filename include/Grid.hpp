@@ -257,7 +257,6 @@ public:
         m_conductance_z(p_size - glm::uvec3(0, 0, 1), 0.f),
         m_divergence(p_size, glm::vec3(0.f, 0.f, 0.f))
     {
-        m_fluid.getCellRef({1, 1, 1}) = 0u;
         updateNeighborCount();
     }
     EulerianFluidGrid(uint p_size_x, uint p_size_y, uint p_size_z) : EulerianFluidGrid(glm::uvec3{p_size_x, p_size_y, p_size_z}) {}
