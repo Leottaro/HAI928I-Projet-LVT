@@ -19,8 +19,8 @@ T lerp(const T & p_from, const T & p_to, const float p_weight) {
 template<typename CellData>
 class GridBase {
 protected:
-    glm::uvec3 m_size;  // The dimensions of the grid
-    std::vector<CellData> m_data;
+    glm::uvec3 m_size;             // The dimensions of the grid
+    std::vector<CellData> m_data;  // The raw data vector
 
 public:
     //       ___             _               _
@@ -63,10 +63,12 @@ public:
         return m_size;
     }
 
+    // The number of cells in the grid
     inline size_t getCellCount() const {
         return m_size.x * m_size.y * m_size.z;
     }
 
+    // Get the value of a specific cell
     inline CellData getCell(const glm::uvec3& p_cell_pos) const {
         return m_data[cellPosToIndex(p_cell_pos)];
     }
@@ -75,7 +77,8 @@ public:
         return m_data[p_index];
     }
 
-    // negative coordinates will underflow to MAX_UINT which will always be outside of the grid
+    // Read a value in a grid, or return a default value if out of bound.
+    // Negative coordinates will underflow to MAX_UINT which will always be outside of the grid.
     inline CellData getCellOrElse(const glm::uvec3 & p_cell_pos, const CellData& p_else) const {
         return
             (uint(p_cell_pos.x) >= m_size.x or uint(p_cell_pos.y) >= m_size.y or uint(p_cell_pos.z) >= m_size.z)
@@ -86,14 +89,7 @@ public:
         ;
     }
 
-    inline CellData getCellClamped(const glm::uvec3 & p_cell) const {
-        return getCell(glm::uvec3(
-            p_cell.x >= 3 * m_size.x ? 0 : (p_cell.x >= m_size.x ? m_size.x - 1 : p_cell.x),
-            p_cell.y >= 3 * m_size.y ? 0 : (p_cell.y >= m_size.y ? m_size.y - 1 : p_cell.y),
-            p_cell.z >= 3 * m_size.z ? 0 : (p_cell.z >= m_size.z ? m_size.z - 1 : p_cell.z)
-        ));
-    }
-
+    // Get reference to cell
     inline const CellData & getCellRef(const glm::uvec3 & p_cell_pos) const{
         return m_data[cellPosToIndex(p_cell_pos)];
     }
@@ -110,6 +106,13 @@ public:
     //     | _| || | ' \/ _|  _| / _ \ ' \/ _` | |
     //     |_| \_,_|_||_\__|\__|_\___/_||_\__,_|_|
     //
+
+    // Some higher order functions, to iterate on each cell, with various signatures.
+    //
+    // Functions of shape "setEachCell" use the return value of the function to set the value.
+    // Functions of shape "forEachCell" take a pointer to the value.
+
+    // function of shape f(cell)
     inline void setEachCell(const std::function<CellData(const glm::uvec3 &)> p_function) {
         glm::uvec3 cell_pos;
         for (cell_pos.z = 0; cell_pos.z < m_size.z; cell_pos.z++) {
@@ -122,6 +125,7 @@ public:
         }
     }
 
+    // function of shape f(data_ptr)
     inline void forEachCell(const std::function<void(CellData&)>& p_function) {
         for (size_t i = 0; i < getCellCount(); i++)
             p_function(m_data[i]);

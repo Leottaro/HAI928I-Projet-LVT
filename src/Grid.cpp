@@ -237,24 +237,6 @@ float EulerianFluidGrid::getCellDivergence(const glm::uvec3 & p_cell_index) cons
 }
 
 
-/*float EulerianFluidGrid::getCellAverageSurroundingPressure(const glm::uvec3 & p_cell) const {
-    float average_pressure = 0.f;
-
-    // Since pressure is 0 in solid cells, only an out of bound check (through getCellOrElse) is needed
-
-    glm::ivec3 i_cell = glm::ivec3(p_cell);
-
-    average_pressure += m_pressure.getCellOrElse(i_cell + glm::ivec3(+1, 0, 0), 0.f);
-    average_pressure += m_pressure.getCellOrElse(i_cell + glm::ivec3(-1, 0, 0), 0.f);
-    average_pressure += m_pressure.getCellOrElse(i_cell + glm::ivec3(0, +1, 0), 0.f);
-    average_pressure += m_pressure.getCellOrElse(i_cell + glm::ivec3(0, -1, 0), 0.f);
-    average_pressure += m_pressure.getCellOrElse(i_cell + glm::ivec3(0, 0, +1), 0.f);
-    average_pressure += m_pressure.getCellOrElse(i_cell + glm::ivec3(0, 0, -1), 0.f);
-
-    return (neighbor_count == 0) ? 0. : average_pressure / m_neighbor_count.getCell(p_cell);
-}*/
-
-
 SurroundingPressureData EulerianFluidGrid::getCellSurroundingPressureData(const glm::uvec3 & p_cell) const {
     SurroundingPressureData result{0.f, 0.f};
 
@@ -389,6 +371,7 @@ void EulerianFluidGrid::projection(const float p_delta_time) {
     );
 }
 
+
 float EulerianFluidGrid::computeFluidVolume() const {
     float fluid_volume = 0.f;
     m_density.forEachCell([&fluid_volume](const float & density) {
@@ -396,6 +379,7 @@ float EulerianFluidGrid::computeFluidVolume() const {
     });
     return fluid_volume;
 }
+
 
 void EulerianFluidGrid::beginStep() {
     // m_fluid_volume = computeFluidVolume();
