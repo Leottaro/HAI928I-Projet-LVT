@@ -15,7 +15,10 @@ layout(location = 0, binding = 0, rgba8) uniform image2D output_texture;
 uniform uint n_samples; // TODO: fix multi sampling
 uniform uint display_type; // 0 = CamAIP, 1 = CamMIP, 2 = TotalDensity, 3 = Volumetric
 uniform vec3 scattering_coefs;
-uniform vec3 sun_pos; // TODO: multiple lights, each got a color
+
+// TODO: multiple lights
+uniform vec3 sun_pos; 
+const vec3 sun_color = vec3(1., 1., 1.);
 
 uniform float near_plane;
 uniform vec3 cam_pos;
@@ -267,15 +270,11 @@ float getTotalDensityToSun(vec3 p) {
 }
 vec4 volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTraversalData traversal) {
     vec4 background_color = vec4(sampleEnvironment(_ray_direction), 1.);
-
     vec3 accumulated_light = vec3(0.);
     vec3 view_transmittance = vec3(1.);
-    float total_density = 0.;
     
     if (!initRayTraversal(_ray_origin, _ray_direction, traversal))
         return background_color;
-
-    // TODO: reflection, refraction, etc...
 
     // la vie de ma mère je suis trop smart
     // merci cem yuskel : https://www.youtube.com/watch?v=y4KdxaMC69w&t=3541s
@@ -303,7 +302,6 @@ vec4 volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction, out VoxelTrav
             lessThan(abs(sun_transmittance_step), vec3(1e-4))
         );
 
-        total_density += step_density;
         accumulated_light += scattering_coefs * view_transmittance * step_density * avg_sun_light;
         view_transmittance *= exp(-scattering_coefs * step_density);
 
