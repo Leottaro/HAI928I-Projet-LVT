@@ -182,6 +182,8 @@ void EulerianFluidGrid::advection(float p_delta_time) {
         advect(m_density, p_delta_time, glm::vec3(0.f, 0.f, 0.f), true)
     );
 
+    m_density.forEachCell([](float & d) { d = std::clamp(0.5f + (d - 0.5f) * 1.03f, 0.f, 1.f); });
+
     replace(m_velocity_x, new_velocity_x);
     replace(m_velocity_y, new_velocity_y);
     replace(m_velocity_z, new_velocity_z);
@@ -197,15 +199,14 @@ void EulerianFluidGrid::integrateVelocity(float p_delta_time) {
         }
     );
 
-    // Some hardcoded turbine to make sure the fluid moves
+    // // Some hardcoded turbine to make sure the fluid moves
     // m_velocity_x.forEachCell(
-    //     [p_delta_time](const glm::uvec3 & p_cell, float & p_velocity) {
-    //         if (p_cell.x != 32 or p_cell.y != 32 or p_cell.z != 32){
+    //     [&](const glm::uvec3 & p_cell, float & p_velocity) {
+    //         if (p_cell.x != m_size.x / 2 or p_cell.y != m_size.y / 2 or p_cell.z != m_size.z / 2){
     //             return;
     //         }
-    //
-    //         float acceleration = 0.f;  // in m.s-2
-    //         acceleration += 100.f;
+    //             float acceleration = 0.f;  // in m.s-2
+    //         acceleration += 10.f;
     //         p_velocity += acceleration * p_delta_time;
     //     }
     // );
@@ -431,4 +432,17 @@ void EulerianFluidGrid::update(float p_delta_time) {
     integrateVelocity(p_delta_time);
     projection(p_delta_time);
     endStep();
+}
+
+void EulerianFluidGrid::topHalfPreset() {
+    m_density.setEachCell(
+        [&](const glm::uvec3 & cell){
+            return cell.y > m_size.y / 2 ? 1.f : 0.f;
+        }
+    );
+    m_target_water = computeFluidVolume();
+
+    m_velocity_x.setEachCell([&](const glm::uvec3 & cell) {
+        return std::sin(0.1f * cell.x);
+    });
 }
