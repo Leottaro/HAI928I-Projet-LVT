@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
+#include <qwidget.h>
 #include <string>
 #include <type_traits>
 
@@ -261,6 +262,14 @@ void MainWindow::buildGridMenu() {
         update_loop_button->setText(m_scene->toggleUpdateLoop() ? tr("Disable update loop") : tr("Enable update loop"));
     });
     grid_menu->addAction(update_loop_button);
+
+    buildDoubleSpinBoxRow<1>("Custom delta time", m_scene, &GLScene::customDeltaTimeChanged, this, [this](uint, double v) { m_scene->setCustomDeltaTime(v); }, nullptr, grid_menu, 0.1, 0.);
+
+    QAction* update_loop_use_custom_delta_time_button = new QAction(m_scene->getUseCustomDeltaTime() ? tr("Use real delta time") : tr("Use custom delta time"));
+    connect(update_loop_use_custom_delta_time_button, &QAction::triggered, this, [this, update_loop_use_custom_delta_time_button]() {
+        update_loop_use_custom_delta_time_button->setText(m_scene->toggleUseCustomDeltaTime() ? tr("Use real delta time") : tr("Use custom delta time"));
+    });
+    grid_menu->addAction(update_loop_use_custom_delta_time_button);
 
     QAction* step_button = new QAction(tr("Step"));
     step_button->setShortcut(QKeySequence(Qt::Key_P));

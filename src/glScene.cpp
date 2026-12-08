@@ -65,11 +65,11 @@ void GLScene::updateObjects() {
     QElapsedTimer update_timer;
     update_timer.start();
 
-    const float delta_time = m_update_loop_enabled ? static_cast<float>(m_update_clock.nsecsElapsed()) * 1.e-9f : m_custom_delta_time;
+    const float real_delta_time = static_cast<float>(m_update_clock.nsecsElapsed()) * 1.e-9f;
     m_update_clock.restart();
 
     if (m_camera.m_type == Camera::ControlType::FreeCam) {
-        m_camera.onKeysHeld(m_pressed_keys, delta_time);
+        m_camera.onKeysHeld(m_pressed_keys, real_delta_time);
         emit camPosChanged(m_camera.m_cam_pos);
     }
 
@@ -77,7 +77,7 @@ void GLScene::updateObjects() {
         recompileShaders();
     }
     if (m_update_loop_enabled) {
-        updateGrid(delta_time);
+        updateGrid(m_use_custom_delta_time ? m_custom_delta_time : real_delta_time);
     }
 
     emit objectUpdatedNs(update_timer.nsecsElapsed());
@@ -482,6 +482,11 @@ void GLScene::setGridsize(uint x, uint y, uint z) {
 void GLScene::setUpdateLoopEnabled(bool _enabled) {
     m_update_loop_enabled = _enabled;
     emit updateLoopEnabledChanged(m_update_loop_enabled);
+    update();
+}
+void GLScene::setUseCustomDeltaTime(bool _enabled) {
+    m_use_custom_delta_time = _enabled;
+    emit useCustomDeltaTimeChanged(m_use_custom_delta_time);
     update();
 }
 void GLScene::setCustomDeltaTime(float _delta_time) {
