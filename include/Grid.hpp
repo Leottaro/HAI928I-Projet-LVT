@@ -384,6 +384,8 @@ public:
                 density = static_cast<float>(rand()) / RAND_MAX;
             }
         );
+
+        m_target_water = computeFluidVolume();
     }
 
     void setDensity(const float p_density) {
@@ -392,15 +394,9 @@ public:
                 density = p_density;
             }
         );
-    }
-
-    void topHalfPreset() {
-        m_density.setEachCell(
-            [&](const glm::uvec3 & cell){
-                return cell.y > m_size.y / 2 ? 1.f : 0.f;
-            }
-        );
 
         m_target_water = computeFluidVolume();
     }
+
+    void topHalfPreset();
 };
