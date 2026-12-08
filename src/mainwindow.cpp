@@ -5,11 +5,14 @@
 
 #include <array>
 #include <cstdint>
-#include <qspinbox.h>
+#include <filesystem>
+#include <iostream>
+#include <string>
 #include <type_traits>
 
 #include <QAction>
 #include <QActionGroup>
+#include <QDateTime>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -19,13 +22,15 @@
 #include <QMenuBar>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStatusBar>
 #include <QVector3D>
 #include <QWidget>
 #include <QWidgetAction>
 
-
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setWindowTitle("Water voxel wowow");
+    m_uptime.start();
+
     m_scene = new GLScene(this);
     m_scene->setFocusPolicy(Qt::StrongFocus);
     m_scene->setFocus();
@@ -33,8 +38,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     buildRenderMenu();
     buildCameraMenu();
     buildGridMenu();
-    m_scene->sendSignals();
 
+    buildStatusBar();
+
+    m_scene->sendSignals();
     setCentralWidget(m_scene);
 }
 
@@ -132,11 +139,11 @@ std::tuple<QWidget*, std::array<QSpinBox*, N>> MainWindow::buildSpinBoxRow(const
 }
 
 void MainWindow::buildRenderMenu() {
-    QMenu* render_menu = menuBar()->addMenu(tr("&Rendering"));
+    QMenu* render_menu = menuBar()->addMenu(tr("Rendering"));
 
     buildSpinBoxRow<1>("Samples per pixel", m_scene, &GLScene::samplesChanged, this, [this](uint, int v) { m_scene->setSamples(v); }, nullptr, render_menu, 1, 16);
 
-    render_menu->addSection(tr("&Type"));
+    render_menu->addSection(tr("Type"));
 
     QActionGroup* type_group = new QActionGroup(render_menu);
     type_group->setExclusive(true);
@@ -151,7 +158,17 @@ void MainWindow::buildRenderMenu() {
     }
     render_menu->addActions(type_group->actions());
 
-    // TODO: toggle interpolate densities: texture GL_NEAREST <-> GL_LINEAR
+    QAction* grid_texture_filter = new QAction(m_scene->getLinearGridTextureSample() ? tr("Disable Linear densities (Nearest)") : tr("Enable Linear Densities"));
+    connect(grid_texture_filter, &QAction::triggered, this, [this, grid_texture_filter]() {
+        grid_texture_filter->setText(m_scene->toggleLinearGridTextureSample() ? tr("Disable Linear densities (Nearest)") : tr("Enable Linear Densities"));
+    });
+    render_menu->addAction(grid_texture_filter);
+
+    QAction* cache_distance_to_sun = new QAction(m_scene->getDoCacheDistancesToSun() ? tr("Disable Cache Distances To Sun") : tr("Enable Cache Distances To Sun"));
+    connect(cache_distance_to_sun, &QAction::triggered, this, [this, cache_distance_to_sun]() {
+        cache_distance_to_sun->setText(m_scene->toggleDoCacheDistancesToSun() ? tr("Disable Cache Distances To Sun") : tr("Enable Cache Distances To Sun"));
+    });
+    render_menu->addAction(cache_distance_to_sun);
 
     buildDoubleSpinBoxRow<3>("Fluid Scattering Coefs", m_scene, &GLScene::scatteringCoefsChanged, this, [this](uint i, double v) { m_scene->setScatteringCoefsAxis(i, v); }, nullptr, render_menu);
 
@@ -159,9 +176,9 @@ void MainWindow::buildRenderMenu() {
 }
 
 void MainWindow::buildCameraMenu() {
-    QMenu* cam_menu = menuBar()->addMenu(tr("&Camera"));
+    QMenu* cam_menu = menuBar()->addMenu(tr("Camera"));
 
-    cam_menu->addSection(tr("&Type"));
+    cam_menu->addSection(tr("Type"));
 
     QActionGroup* type_group = new QActionGroup(cam_menu);
     type_group->setExclusive(true);
@@ -176,36 +193,36 @@ void MainWindow::buildCameraMenu() {
     }
     cam_menu->addActions(type_group->actions());
 
-    QAction* cycle = new QAction(tr("&Cycle type"));
+    QAction* cycle = new QAction(tr("Cycle type"));
     cycle->setShortcut(QKeySequence(Qt::Key_C));
     connect(cycle, &QAction::triggered, m_scene, &GLScene::cycleCamType);
     cam_menu->addAction(cycle);
 
-    auto [pos_widget, _] = buildDoubleSpinBoxRow<3>("Position", m_scene, &GLScene::camPosChanged, this, [this](uint i, double v) { m_scene->setCamPosAxis(i, v); }, nullptr, cam_menu);
+    auto [pw, _] = buildDoubleSpinBoxRow<3>("Position", m_scene, &GLScene::camPosChanged, this, [this](uint i, double v) { m_scene->setCamPosAxis(i, v); }, nullptr, cam_menu);
+    QWidget* position_widget = pw;
 
     buildDoubleSpinBoxRow<
         1>("Fov", m_scene, &GLScene::camFovyChanged, this, [this](uint, double v) { m_scene->setCamFovy(glm::radians(v)); }, [](double rad) { return glm::degrees(rad); }, cam_menu, 0.1, 0.1, 179.9);
 
-    cam_menu->addSection(tr("&Near/Far"));
+    cam_menu->addSection(tr("Near/Far"));
     // TODO:
 
-    cam_menu->addSection(tr("&Rotation Speed"));
+    cam_menu->addSection(tr("Rotation Speed"));
     // TODO:
 
-    cam_menu->addSection(tr("&Distance To Center"));
+    cam_menu->addSection(tr("Distance To Center"));
     // TODO:
 
-    cam_menu->addSection(tr("&Zoom Rate"));
+    cam_menu->addSection(tr("Zoom Rate"));
     // TODO:
 
-    cam_menu->addSection(tr("&Zoom Range"));
+    cam_menu->addSection(tr("Zoom Range"));
     // TODO:
 
-    cam_menu->addSection(tr("&Elasticity"));
+    cam_menu->addSection(tr("Elasticity"));
     // TODO:
 
     // enable / disable things depending on the type
-    QWidget* position_widget = pos_widget;
     connect(m_scene, &GLScene::camTypeChanged, this, [type_actions, position_widget](Camera::ControlType type) {
         position_widget->setDisabled(type != Camera::ControlType::FreeCam);
         for (uint8_t i = 0; i < Camera::NB_CONTROL_TYPES; i++) {
@@ -217,9 +234,9 @@ void MainWindow::buildCameraMenu() {
 }
 
 void MainWindow::buildGridMenu() {
-    QMenu* grid_menu = menuBar()->addMenu(tr("&Grid"));
+    QMenu* grid_menu = menuBar()->addMenu(tr("Grid"));
 
-    grid_menu->addSection(tr("&Size"));
+    grid_menu->addSection(tr("Size"));
 
     auto [size_coords_widget, sa] = buildSpinBoxRow<3>("Grid size", m_scene, &GLScene::gridSizeChanged, nullptr, nullptr, nullptr, grid_menu, 1);
     std::array<QSpinBox*, 3> size_axis{sa};
@@ -228,23 +245,71 @@ void MainWindow::buildGridMenu() {
     QFormLayout* reset_grid_layout = new QFormLayout(reset_grid_widget);
     QPushButton* reset_grid_button = new QPushButton("Reset Grid");
     connect(reset_grid_button, &QPushButton::pressed, this, [this, size_axis]() { this->m_scene->setGridsize(size_axis[0]->value(), size_axis[1]->value(), size_axis[2]->value()); });
-    reset_grid_layout->addRow(tr("&Reset Grid:"), reset_grid_button);
+    reset_grid_layout->addRow(tr("Reset Grid:"), reset_grid_button);
     auto* reset_grid_action = new QWidgetAction(grid_menu);
     reset_grid_action->setDefaultWidget(reset_grid_widget);
     grid_menu->addAction(reset_grid_action);
 
-    grid_menu->addSection(tr("&Simulation"));
+    // TODO: start pattern
+
+    grid_menu->addSection(tr("Simulation"));
 
     // TODO: viscosity, etc...
 
-    QAction* update_loop_button = new QAction(m_scene->getUpdateLoopEnabled() ? tr("&Disable update loop") : tr("&Enable update loop"));
-    connect(update_loop_button, &QAction::triggered, m_scene, [this, update_loop_button]() {
-        update_loop_button->setText(m_scene->toggleUpdateLoop() ? tr("&Disable update loop") : tr("&Enable update loop"));
+    QAction* update_loop_button = new QAction(m_scene->getUpdateLoopEnabled() ? tr("Disable update loop") : tr("Enable update loop"));
+    connect(update_loop_button, &QAction::triggered, this, [this, update_loop_button]() {
+        update_loop_button->setText(m_scene->toggleUpdateLoop() ? tr("Disable update loop") : tr("Enable update loop"));
     });
     grid_menu->addAction(update_loop_button);
 
-    QAction* step_button = new QAction(tr("&Step"));
+    QAction* step_button = new QAction(tr("Step"));
     step_button->setShortcut(QKeySequence(Qt::Key_P));
     connect(step_button, &QAction::triggered, m_scene, [this]() { m_scene->updateGrid(); });
     grid_menu->addAction(step_button);
+}
+
+void MainWindow::buildStatusBar() {
+    std::filesystem::path perf_dir_path = std::filesystem::current_path();
+    perf_dir_path.append("logs/perfs/");
+    std::filesystem::create_directories(perf_dir_path);
+
+    QStatusBar* status_bar = statusBar();
+
+    std::filesystem::path update_time_path = perf_dir_path;
+    update_time_path.append(QDateTime::currentDateTime().toString("yy_MM_dd-HH_mm_ss").toStdString() + "_update.log");
+    m_update_log = std::ofstream(update_time_path);
+    if (m_update_log.is_open()) {
+        m_update_log << "time,update_time_ms,screen_size_x,screen_size_y,samples,display_type,grid_size_x,grid_size_y,grid_size_z" << std::endl;
+    }
+    QLabel* update_label = new QLabel(status_bar);
+    status_bar->addWidget(update_label);
+    connect(m_scene, &GLScene::objectUpdatedNs, this, [this, update_label](uint64_t _update_time_ns) {
+        float ms_time = static_cast<float>(_update_time_ns) * 1.e-6;
+        update_label->setText(QString("Update Time: ") + QString().setNum(ms_time, 'f', 2) + QString("ms"));
+
+        if (m_update_log.is_open()) {
+            m_update_log << getUpTimeSec() << "," << ms_time << "," //
+                         << m_scene->size().width() << "," << m_scene->size().height() << "," << m_scene->getSamples() << "," << displayTypeToString(m_scene->getDisplayType()) << ","
+                         << m_scene->getGrid().getSize().x << "," << m_scene->getGrid().getSize().y << "," << m_scene->getGrid().getSize().z << std::endl;
+        }
+    });
+
+    std::filesystem::path frame_time_path = perf_dir_path;
+    frame_time_path.append(QDateTime::currentDateTime().toString("yy_MM_dd-HH_mm_ss").toStdString() + "_frame.log");
+    m_frame_log = std::ofstream(frame_time_path);
+    if (m_frame_log.is_open()) {
+        m_frame_log << "time,frame_time_ms,screen_size_x,screen_size_y,samples,display_type,grid_size_x,grid_size_y,grid_size_z" << std::endl;
+    }
+    QLabel* frame_label = new QLabel(status_bar);
+    status_bar->addWidget(frame_label);
+    connect(m_scene, &GLScene::frameSwappedNs, this, [this, frame_label](uint64_t _frame_time_ns) {
+        float ms_time = static_cast<float>(_frame_time_ns) * 1.e-6;
+        frame_label->setText(QString("Frame Time: ") + QString().setNum(ms_time, 'f', 2) + QString("ms"));
+
+        if (m_frame_log.is_open()) {
+            m_frame_log << getUpTimeSec() << "," << ms_time << "," //
+                        << m_scene->size().width() << "," << m_scene->size().height() << "," << m_scene->getSamples() << "," << displayTypeToString(m_scene->getDisplayType()) << ","
+                        << m_scene->getGrid().getSize().x << "," << m_scene->getGrid().getSize().y << "," << m_scene->getGrid().getSize().z << std::endl;
+        }
+    });
 }
