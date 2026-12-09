@@ -15,6 +15,8 @@ const float GRAVITY = -9.81f;     // in m.s-2
 const float WATER_DENSITY = 1.f;  // in g/mL
 const float AIR_DENSITY = 0.02f;  // in g/mL  (greater than real density to simplify the solve)
 
+const float SHARPNESS = 1.03f;
+
 
 
 // Interpolate a 3D based grid
@@ -182,7 +184,7 @@ void EulerianFluidGrid::advection(float p_delta_time) {
         advect(m_density, p_delta_time, glm::vec3(0.f, 0.f, 0.f), true)
     );
 
-    m_density.forEachCell([](float & d) { d = std::clamp(0.5f + (d - 0.5f) * 1.03f, 0.f, 1.f); });
+    m_density.forEachCell([](float & d) { d = std::clamp(0.5f + (d - 0.5f) * SHARPNESS, 0.f, 1.f); });
 
     replace(m_velocity_x, new_velocity_x);
     replace(m_velocity_y, new_velocity_y);
