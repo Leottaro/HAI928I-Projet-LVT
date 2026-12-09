@@ -40,6 +40,7 @@ private:
     QMetaObject::Connection m_cleanup_connection;
 
     bool m_update_loop_enabled{false};
+    bool m_use_custom_delta_time{false};
     float m_custom_delta_time{1.f / 60.f};
     QTimer m_update_timer;
     QElapsedTimer m_update_clock;
@@ -90,6 +91,7 @@ public:
 
     const EulerianFluidGrid& getGrid() const { return m_grid; }
     bool getUpdateLoopEnabled() const { return m_update_loop_enabled; }
+    bool getUseCustomDeltaTime() const { return m_update_loop_enabled; }
     float getCustomDeltaTime() const { return m_custom_delta_time; }
 
 protected:
@@ -158,6 +160,11 @@ public slots:
         setUpdateLoopEnabled(!m_update_loop_enabled);
         return m_update_loop_enabled;
     }
+    void setUseCustomDeltaTime(bool _enabled);
+    bool toggleUseCustomDeltaTime() {
+        setUseCustomDeltaTime(!m_use_custom_delta_time);
+        return m_use_custom_delta_time;
+    }
     void setCustomDeltaTime(float _delta_time);
 
 signals:
@@ -184,5 +191,6 @@ signals:
 
     void gridSizeChanged(const glm::uvec3&) const;
     void updateLoopEnabledChanged(bool _enabled) const;
+    void useCustomDeltaTimeChanged(bool _enabled) const;
     void customDeltaTimeChanged(float _delta_time) const;
 };
