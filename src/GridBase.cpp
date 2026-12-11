@@ -1,4 +1,4 @@
-#include "Grid.hpp"
+#include "GridBase.hpp"
 #include "glm/ext/vector_uint3.hpp"
 #include <iostream>
 #include <functional>
@@ -47,7 +47,7 @@ float sample(const GridBase<float> & p_field, const glm::vec3 & p_position, cons
 
 
 // Convert the % of water of the cell into physical density used for formulas
-float getPhysicalDensity(const float d) {
+float LegacygetPhysicalDensity(const float d) {
     return lerp(AIR_DENSITY, WATER_DENSITY, std::clamp(d, 0.f, 1.f));
 }
 
@@ -109,7 +109,7 @@ inline void forEachNeighborStaggered(
 
 
 
-void EulerianFluidGrid::updateNeighborCount(){
+void LegacyEulerianFluidGrid::updateNeighborCount(){
     m_neighbor_count.setEachCell(
         [&](const glm::uvec3 & cell) {
             uint8_t neighbor_count = 0;
@@ -128,7 +128,7 @@ void EulerianFluidGrid::updateNeighborCount(){
 
 
 // Sample the velocity in between cell indices
-glm::vec3 EulerianFluidGrid::sampleVelocity(const glm::vec3 & p_position) const {
+glm::vec3 LegacyEulerianFluidGrid::sampleVelocity(const glm::vec3 & p_position) const {
     return glm::vec3(
         sample(m_velocity_x, p_position - glm::vec3(0.5f, 0.0f, 0.0f), 0.f),
         sample(m_velocity_y, p_position - glm::vec3(0.0f, 0.5f, 0.0f), 0.f),
@@ -137,7 +137,7 @@ glm::vec3 EulerianFluidGrid::sampleVelocity(const glm::vec3 & p_position) const 
 }
 
 
-GridBase<float> EulerianFluidGrid::advect(const GridBase<float> & p_field, const float p_delta_time, const glm::vec3 & p_offset, const bool clamp) const {
+GridBase<float> LegacyEulerianFluidGrid::advect(const GridBase<float> & p_field, const float p_delta_time, const glm::vec3 & p_offset, const bool clamp) const {
     GridBase<float> new_field = GridBase<float>(p_field.getSize(), 0.f);
 
     new_field.forEachCell(
@@ -174,7 +174,7 @@ void replace(GridBase<float> & p_old_field, const GridBase<float> & p_new_field)
 }
 
 
-void EulerianFluidGrid::advection(float p_delta_time) {
+void LegacyEulerianFluidGrid::advection(float p_delta_time) {
     GridBase<float> new_velocity_x = advect(m_velocity_x, p_delta_time, glm::vec3(0.5f, 0.0f, 0.0f), false);
     GridBase<float> new_velocity_y = advect(m_velocity_y, p_delta_time, glm::vec3(0.0f, 0.5f, 0.0f), false);
     GridBase<float> new_velocity_z = advect(m_velocity_z, p_delta_time, glm::vec3(0.0f, 0.0f, 0.5f), false);
@@ -192,7 +192,7 @@ void EulerianFluidGrid::advection(float p_delta_time) {
 }
 
 
-void EulerianFluidGrid::integrateVelocity(float p_delta_time) {
+void LegacyEulerianFluidGrid::integrateVelocity(float p_delta_time) {
     m_velocity_y.forEachCell(
         [p_delta_time](float & p_velocity){
             float acceleration = 0.f;  // in m.s-2
@@ -216,7 +216,7 @@ void EulerianFluidGrid::integrateVelocity(float p_delta_time) {
 
 
 
-glm::vec3 EulerianFluidGrid::getCellDivergenceVector(const glm::uvec3 & p_cell_index) const {
+glm::vec3 LegacyEulerianFluidGrid::getCellDivergenceVector(const glm::uvec3 & p_cell_index) const {
     float div_x = 0.f;
     float div_y = 0.f;
     float div_z = 0.f;
@@ -234,13 +234,13 @@ glm::vec3 EulerianFluidGrid::getCellDivergenceVector(const glm::uvec3 & p_cell_i
 }
 
 
-float EulerianFluidGrid::getCellDivergence(const glm::uvec3 & p_cell_index) const {
+float LegacyEulerianFluidGrid::getCellDivergence(const glm::uvec3 & p_cell_index) const {
     glm::vec3 div = getCellDivergenceVector(p_cell_index);
     return div.x + div.y + div.z;
 }
 
 
-SurroundingPressureData EulerianFluidGrid::getCellSurroundingPressureData(const glm::uvec3 & p_cell) const {
+SurroundingPressureData LegacyEulerianFluidGrid::getCellSurroundingPressureData(const glm::uvec3 & p_cell) const {
     SurroundingPressureData result{0.f, 0.f};
 
     // Since pressure is 0 in solid cells, only an out of bound check (through getCellOrElse) is needed
@@ -254,34 +254,34 @@ SurroundingPressureData EulerianFluidGrid::getCellSurroundingPressureData(const 
 }
 
 
-void EulerianFluidGrid::computeConductance() {
+void LegacyEulerianFluidGrid::computeConductance() {
     // the inverse of the physical density at the face between cells (so average of the two cells)
 
     m_conductance_x.setEachCell([&](const glm::uvec3 & cell){
         glm::uvec3 neighbor = cell;
         neighbor.x += 1u;
         if (not isCellFluid(cell) or not isCellFluid(neighbor)) return 0.f;
-        return 2.f / (getPhysicalDensity(m_density.getCell(cell)) + getPhysicalDensity(m_density.getCell(neighbor)));
+        return 2.f / (LegacygetPhysicalDensity(m_density.getCell(cell)) + LegacygetPhysicalDensity(m_density.getCell(neighbor)));
     });
 
     m_conductance_y.setEachCell([&](const glm::uvec3 & cell){
         glm::uvec3 neighbor = cell;
         neighbor.y += 1u;
         if (not isCellFluid(cell) or not isCellFluid(neighbor)) return 0.f;
-        return 2.f / (getPhysicalDensity(m_density.getCell(cell)) + getPhysicalDensity(m_density.getCell(neighbor)));
+        return 2.f / (LegacygetPhysicalDensity(m_density.getCell(cell)) + LegacygetPhysicalDensity(m_density.getCell(neighbor)));
     });
 
     m_conductance_z.setEachCell([&](const glm::uvec3 & cell){
         glm::uvec3 neighbor = cell;
         neighbor.z += 1u;
         if (not isCellFluid(cell) or not isCellFluid(neighbor)) return 0.f;
-        return 2.f / (getPhysicalDensity(m_density.getCell(cell)) + getPhysicalDensity(m_density.getCell(neighbor)));
+        return 2.f / (LegacygetPhysicalDensity(m_density.getCell(cell)) + LegacygetPhysicalDensity(m_density.getCell(neighbor)));
     });
 }
 
 
 
-void EulerianFluidGrid::pressureSolverStep(const float dt) {
+void LegacyEulerianFluidGrid::pressureSolverStep(const float dt) {
     const float dx = m_world_cell_size.x;
 
     m_pressure.forEachCell([&](const glm::uvec3 & c, float & pressure) {
@@ -311,7 +311,7 @@ void EulerianFluidGrid::pressureSolverStep(const float dt) {
 }
 
 
-void EulerianFluidGrid::solvePressure(const float p_delta_time) {
+void LegacyEulerianFluidGrid::solvePressure(const float p_delta_time) {
     computeConductance();
 
     // Bake divergence
@@ -327,7 +327,7 @@ void EulerianFluidGrid::solvePressure(const float p_delta_time) {
 }
 
 
-void EulerianFluidGrid::projection(const float p_delta_time) {
+void LegacyEulerianFluidGrid::projection(const float p_delta_time) {
     solvePressure(p_delta_time);
 
     m_velocity_x.forEachCell(
@@ -375,7 +375,7 @@ void EulerianFluidGrid::projection(const float p_delta_time) {
 }
 
 
-float EulerianFluidGrid::computeFluidVolume() const {
+float LegacyEulerianFluidGrid::computeFluidVolume() const {
     float fluid_volume = 0.f;
     m_density.forEachCell([&fluid_volume](const float & density) {
         fluid_volume += density;
@@ -384,12 +384,12 @@ float EulerianFluidGrid::computeFluidVolume() const {
 }
 
 
-void EulerianFluidGrid::beginStep() {
+void LegacyEulerianFluidGrid::beginStep() {
     // m_fluid_volume = computeFluidVolume();
 }
 
 
-void EulerianFluidGrid::endStep() {
+void LegacyEulerianFluidGrid::endStep() {
     // fix fluid
     // float error = (m_fluid_volume - computeFluidVolume()) / float(m_size.x * m_size.y * m_size.z);
     // m_density.forEachCell([error](float & density) {
@@ -412,7 +412,7 @@ void EulerianFluidGrid::endStep() {
     - Pressure : Solve the divergence 
     - Some housekeeping like boundary conditions, water volume correction, ect
 */
-void EulerianFluidGrid::update(float p_delta_time) {
+void LegacyEulerianFluidGrid::update(float p_delta_time) {
     // beginStep();
     advection(p_delta_time);
     integrateVelocity(p_delta_time);
@@ -420,7 +420,7 @@ void EulerianFluidGrid::update(float p_delta_time) {
     endStep();
 }
 
-void EulerianFluidGrid::topHalfPreset() {
+void LegacyEulerianFluidGrid::topHalfPreset() {
     m_density.setEachCell(
         [&](const glm::uvec3 & cell){
             return cell.y > m_size.y / 2 ? 1.f : 0.f;

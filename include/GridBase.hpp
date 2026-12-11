@@ -77,6 +77,10 @@ public:
         return m_data[p_index];
     }
 
+    inline void setCell(const glm::uvec3 & p_cell, const CellData & p_value) {
+        m_data[cellPosToIndex(p_cell)] = p_value;
+    }
+
     // Read a value in a grid, or return a default value if out of bound.
     // Negative coordinates will underflow to MAX_UINT which will always be outside of the grid.
     inline CellData getCellOrElse(const glm::uvec3 & p_cell_pos, const CellData& p_else) const {
@@ -123,6 +127,10 @@ public:
                 }
             }
         }
+    }
+
+    inline void setEachCell(const CellData & p_value) {
+        m_data.assign(getCellCount(), p_value);
     }
 
     // function of shape f(data_ptr)
@@ -195,7 +203,7 @@ struct SurroundingPressureData {
 };
 
 
-class EulerianFluidGrid {
+class LegacyEulerianFluidGrid {
     glm::uvec3 m_size;  // The size of grid in voxel count
 
     // Information regarding the grid in the world
@@ -237,7 +245,7 @@ public:
     //      \___\___/_||_/__/\__|_|  \_,_\__|\__\___/_| /__/
     //
 
-    EulerianFluidGrid(const glm::uvec3& p_size):
+    LegacyEulerianFluidGrid(const glm::uvec3& p_size):
         m_size(p_size),
         m_world_pos({-0.5f, -0.5f, -0.5f}),
         m_world_cell_size(1.f / p_size.x, 1.f / p_size.y, 1.f / p_size.z),
@@ -259,8 +267,8 @@ public:
     {
         updateNeighborCount();
     }
-    EulerianFluidGrid(uint p_size_x, uint p_size_y, uint p_size_z) : EulerianFluidGrid(glm::uvec3{p_size_x, p_size_y, p_size_z}) {}
-    EulerianFluidGrid(uint p_size) : EulerianFluidGrid(glm::uvec3{p_size, p_size, p_size}) {}
+    LegacyEulerianFluidGrid(uint p_size_x, uint p_size_y, uint p_size_z) : LegacyEulerianFluidGrid(glm::uvec3{p_size_x, p_size_y, p_size_z}) {}
+    LegacyEulerianFluidGrid(uint p_size) : LegacyEulerianFluidGrid(glm::uvec3{p_size, p_size, p_size}) {}
 
     // EulerianFluidGrid(){}
 
@@ -358,7 +366,7 @@ public:
 
     // Move around all quantities of the fluid
     GridBase<float> advect(const GridBase<float> & p_field, const float p_delta_time, const glm::vec3 & p_offset, const bool clamp) const;
-    void advection(float _p_delta_time);
+    void advection(float p_delta_time);
 
 
     // Integrate physics by one time step

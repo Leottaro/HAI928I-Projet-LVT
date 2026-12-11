@@ -2,30 +2,166 @@
 
 #include "glm/ext/vector_uint3.hpp"
 #include <glm/glm.hpp>
-#include <Grid.hpp>
+#include <GridBase.hpp>
 
 
 // A class holding the minimal things needed to render and process a fluid grid : constructors, density getters, update, some presets, ...
 
 class FluidGrid {
-private:
+protected:
     glm::uvec3 m_size;   // The size of the density grid
+
+    // Information regarding the grid in the world
+    glm::vec3 m_world_pos;
+    glm::vec3 m_world_cell_size;
+
+    // Data
+    // Static grids that shouldn't change through the simulation (or at least through a simulation step)
+    GridBase<uint8_t> m_fluid;  // A grid that stores if the cell is fluid or not (ie not solid walls)
+    GridBase<uint8_t> m_neighbor_count;  // The number of fluid neighbors to each cell
+
+    // Variable grids commonly used in the simulation
     GridBase<float> m_density;
+    GridBase<float> m_velocity_x;
+    GridBase<float> m_velocity_y;
+    GridBase<float> m_velocity_z;
+
+    // These grids are here to act as cache or to avoir reallocation, and most of the time should not be used as actual values for pressure and divergence
+    // If you need a clean value, use the corresponding functions that actually compute those
+    // If you use them, make sure they are initialized to something that makes sense for the iteration
+    GridBase<float> m_pressure;
+    GridBase<float> m_conductance_x;
+    GridBase<float> m_conductance_y;
+    GridBase<float> m_conductance_z;
+    GridBase<glm::vec3> m_divergence;
+
+    //       ___             _               _
+    //      / __|___ _ _  __| |_ _ _ _  _ __| |_ ___ _ _ ___
+    //     | (__/ _ \ ' \(_-<  _| '_| || / _|  _/ _ \ '_(_-<
+    //      \___\___/_||_/__/\__|_|  \_,_\__|\__\___/_| /__/
+    //
+
+    FluidGrid(const glm::uvec3 & p_size);
+
+    //       ___     _   _                __       ___      _   _
+    //      / __|___| |_| |_ ___ _ _ ___ / _|___  / __| ___| |_| |_ ___ _ _ ___
+    //     | (_ / -_)  _|  _/ -_) '_(_-< > _|_ _| \__ \/ -_)  _|  _/ -_) '_(_-<
+    //      \___\___|\__|\__\___|_| /__/ \_____|  |___/\___|\__|\__\___|_| /__/
+    //
+
+    inline bool isCellFluid(const glm::ivec3 & p_cell) const {
+        return m_fluid.getCellOrElse(p_cell, 0u) != 0u;
+    }
+
+
+    inline void setCellFluid(const glm::uvec3 & p_cell, const bool p_fluid) {
+        m_fluid.setCell(p_cell, p_fluid ? 1u : 0u);
+    }
+
+    // Interpolate the velocity in between grid indices.
+    // (0.f, 0.f, 0.f) corresponds to the center of the (0, 0, 0) cell.
+    glm::vec3 sampleVelocity(const glm::vec3 & p_position) const;
+
+
+    //      ___       _   _
+    //     | _ ) __ _| |_(_)_ _  __ _
+    //     | _ \/ _` | / / | ' \/ _` |
+    //     |___/\__,_|_\_\_|_||_\__, |
+    //                          |___/
+
+    void bakeNeighborCount();
+    void bakeConductance();
+    void bakeDivergence();
+
+
+    //      ___                              ___      _
+    //     | _ \_ _ ___ _______  _ _ _ ___  / __| ___| |_ _____ _ _
+    //     |  _/ '_/ -_|_-<_-< || | '_/ -_) \__ \/ _ \ \ V / -_) '_|
+    //     |_| |_| \___/__/__/\_,_|_| \___| |___/\___/_|\_/\___|_|
+    //
+
+    void pressureSolverStep(const float p_delta_time);
+    void solvePressure(const float p_delta_time);
+
+
+    //      ___ _           _
+    //     | _ \ |_ _  _ __(_)__ ___
+    //     |  _/ ' \ || (_-< / _(_-<
+    //     |_| |_||_\_, /__/_\__/__/
+    //              |__/
+
+    // The main steps of the physics simulation
+    virtual void advection(const float p_delta_time) = 0;          // Move things around
+    virtual void integrateVelocity(const float p_delta_time) = 0;  // Integrate external forces (gravity, wind, ...)
+    void projection(const float p_delta_time);               // Make fluid incompressible
+    virtual void endStep() = 0;                              // Housekeeping (fix volume if necessary)
+
 
 public:
 
-    
+    //       ___     _   _                __       ___      _   _
+    //      / __|___| |_| |_ ___ _ _ ___ / _|___  / __| ___| |_| |_ ___ _ _ ___
+    //     | (_ / -_)  _|  _/ -_) '_(_-< > _|_ _| \__ \/ -_)  _|  _/ -_) '_(_-<
+    //      \___\___|\__|\__\___|_| /__/ \_____|  |___/\___|\__|\__\___|_| /__/
+    //
 
-    inline const glm::uvec3 & getSize() const { return m_size; }
-    inline size_t getCellCount() const { return m_size.x * m_size.y * m_size.z; }
+    inline const glm::uvec3 & getSize() const {
+        return m_size;
+    }
 
+    inline size_t getCellCount() const {
+        return m_size.x * m_size.y * m_size.z;
+    }
 
-    inline const GridBase<float> & getDensityVector() const {
+    inline const GridBase<float> & getDensityGrid() const {
         return m_density;
     };
 
-    
+    inline const GridBase<uint8_t> & getFluidMask() const {
+        return m_fluid;
+    }
+
+    inline glm::vec3 getWorldPos() const {
+        return m_world_pos;
+    }
+
+    inline glm::vec3 getWorldCellSize() const {
+        return m_world_cell_size;
+    }
+
+
+    //      ___                 _
+    //     | _ \_ _ ___ ___ ___| |_ ___
+    //     |  _/ '_/ -_|_-</ -_)  _(_-<
+    //     |_| |_| \___/__/\___|\__/__/
+    //
+
+    // Solid grid preset
+
+    void presetVoxelsEmpty();
+    void presetVoxelsSphere();
+
+    void presetDensityEmpty();
+    void presetDensityTopHalf();
+    void presetDensityRandom();
+
+    void presetVelocityNull();
+    void presetVelocityWave();
+
+    void presetTopHalf();
+    void presetSphere();
+
+    // Call after a preset
+    virtual void afterPreset();
 
 
 
+    //      ___ _           _
+    //     | _ \ |_ _  _ __(_)__ ___
+    //     |  _/ ' \ || (_-< / _(_-<
+    //     |_| |_||_\_, /__/_\__/__/
+    //              |__/
+
+    // Step the simulation one step forward in time
+    void update(const float p_delta_time);
 };

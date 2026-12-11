@@ -299,7 +299,7 @@ void MainWindow::buildStatusBar() {
         if (m_update_log.is_open()) {
             m_update_log << getUpTimeSec() << "," << ms_time << "," //
                          << m_scene->size().width() << "," << m_scene->size().height() << "," << m_scene->getSamples() << "," << displayTypeToString(m_scene->getDisplayType()) << ","
-                         << m_scene->getGrid().getSize().x << "," << m_scene->getGrid().getSize().y << "," << m_scene->getGrid().getSize().z << std::endl;
+                         << m_scene->getGrid()->getSize().x << "," << m_scene->getGrid()->getSize().y << "," << m_scene->getGrid()->getSize().z << std::endl;
         }
     });
 
@@ -318,7 +318,7 @@ void MainWindow::buildStatusBar() {
         if (m_frame_log.is_open()) {
             m_frame_log << getUpTimeSec() << "," << ms_time << "," //
                         << m_scene->size().width() << "," << m_scene->size().height() << "," << m_scene->getSamples() << "," << displayTypeToString(m_scene->getDisplayType()) << ","
-                        << m_scene->getGrid().getSize().x << "," << m_scene->getGrid().getSize().y << "," << m_scene->getGrid().getSize().z << std::endl;
+                        << m_scene->getGrid()->getSize().x << "," << m_scene->getGrid()->getSize().y << "," << m_scene->getGrid()->getSize().z << std::endl;
         }
     });
 }

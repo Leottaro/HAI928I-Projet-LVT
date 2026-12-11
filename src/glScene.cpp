@@ -1,6 +1,8 @@
 #include "glScene.hpp"
+#include "EulerianFluidGrid.hpp"
+#include "glm/ext/vector_uint3.hpp"
 
-#include "Grid.hpp"
+#include <FluidGrid.hpp>
 
 #include <memory>
 #include <qcolor.h>
@@ -84,7 +86,7 @@ void GLScene::updateObjects() {
 }
 
 void GLScene::updateGrid(float _delta_time) {
-    m_grid.update(_delta_time);
+    m_grid->update(_delta_time);
     m_grid_updated = true;
     update();
 }
@@ -107,7 +109,7 @@ void GLScene::initializeGL() {
     m_grid_fluids_texture = new QOpenGLTexture(QOpenGLTexture::Target3D);
     m_densities_to_sun_texture = new QOpenGLTexture(QOpenGLTexture::Target3D);
 
-    setGridsize(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
+    setGridsize(m_grid->getSize().x, m_grid->getSize().y, m_grid->getSize().z);
     resizeGL(size().width(), size().height());
 }
 
@@ -116,11 +118,11 @@ void GLScene::uploadGridTexture() {
         recreateGridTexture();
     }
 
-    m_grid_densities_texture->setData(QOpenGLTexture::PixelFormat::Red, QOpenGLTexture::PixelType::Float32, m_grid.getDensity().getDataVector().data());
+    m_grid_densities_texture->setData(QOpenGLTexture::PixelFormat::Red, QOpenGLTexture::PixelType::Float32, m_grid->getDensityGrid().getDataVector().data());
 
     QOpenGLPixelTransferOptions options;
     options.setAlignment(1);
-    m_grid_fluids_texture->setData(QOpenGLTexture::Red_Integer, QOpenGLTexture::UInt8, m_grid.getFluid().getDataVector().data(), &options);
+    m_grid_fluids_texture->setData(QOpenGLTexture::Red_Integer, QOpenGLTexture::UInt8, m_grid->getFluidMask().getDataVector().data(), &options);
 }
 
 void GLScene::setGridTextureFilter() {
@@ -146,7 +148,7 @@ void GLScene::recreateGridTexture() {
         m_grid_densities_texture->destroy();
     m_grid_densities_texture->create();
     m_grid_densities_texture->setFormat(QOpenGLTexture::R32F);
-    m_grid_densities_texture->setSize(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
+    m_grid_densities_texture->setSize(m_grid->getSize().x, m_grid->getSize().y, m_grid->getSize().z);
     m_grid_densities_texture->setMipLevels(1);
     m_grid_densities_texture->allocateStorage();
 
@@ -154,7 +156,7 @@ void GLScene::recreateGridTexture() {
         m_grid_fluids_texture->destroy();
     m_grid_fluids_texture->create();
     m_grid_fluids_texture->setFormat(QOpenGLTexture::R8U);
-    m_grid_fluids_texture->setSize(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
+    m_grid_fluids_texture->setSize(m_grid->getSize().x, m_grid->getSize().y, m_grid->getSize().z);
     m_grid_fluids_texture->setMipLevels(1);
     m_grid_fluids_texture->allocateStorage();
 
@@ -162,7 +164,7 @@ void GLScene::recreateGridTexture() {
         m_densities_to_sun_texture->destroy();
     m_densities_to_sun_texture->create();
     m_densities_to_sun_texture->setFormat(QOpenGLTexture::R32F);
-    m_densities_to_sun_texture->setSize(m_grid.getSize().x + 1, m_grid.getSize().y + 1, m_grid.getSize().z + 1);
+    m_densities_to_sun_texture->setSize(m_grid->getSize().x + 1, m_grid->getSize().y + 1, m_grid->getSize().z + 1);
     m_densities_to_sun_texture->setMipLevels(1);
     m_densities_to_sun_texture->allocateStorage();
 
@@ -213,15 +215,15 @@ void GLScene::paintGL() {
 
     m_grid_densities_texture->bind(3);
     m_grid_fluids_texture->bind(4);
-    f->glUniform3ui(m_compute_program->uniformLocation("grid_size"), m_grid.getSize()[0], m_grid.getSize()[1], m_grid.getSize()[2]);
-    m_compute_program->setUniformValue("grid_pos", glm_to_QVector(m_grid.getWorldPos()));
-    m_compute_program->setUniformValue("grid_cell_dims", glm_to_QVector(m_grid.getWorldCellSize()));
+    f->glUniform3ui(m_compute_program->uniformLocation("grid_size"), m_grid->getSize().x, m_grid->getSize().y, m_grid->getSize().z);
+    m_compute_program->setUniformValue("grid_pos", glm_to_QVector(m_grid->getWorldPos()));
+    m_compute_program->setUniformValue("grid_cell_dims", glm_to_QVector(m_grid->getWorldCellSize()));
 
     if (m_display_type == DisplayType::Volumetric && m_do_cache_distances_to_sun) {
         // Compute - densities to sun
         f->glUniform1ui(m_compute_program->uniformLocation("compute_pass"), static_cast<uint>(ComputePass::CacheDensitiesToSun));
         f->glBindImageTexture(1, m_densities_to_sun_texture->textureId(), 0, GL_TRUE, 0, GL_WRITE_ONLY, GL_R32F);
-        f->glDispatchCompute((m_grid.getSize().x + 8) / 8, (m_grid.getSize().y + 8) / 8, m_grid.getSize().z + 1);
+        f->glDispatchCompute((m_grid->getSize().x + 8) / 8, (m_grid->getSize().y + 8) / 8, m_grid->getSize().z + 1);
         f->glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
     }
 
@@ -460,13 +462,17 @@ void GLScene::setCamElasticity(float _elasticity) {
     update();
 }
 void GLScene::setGridsize(uint x, uint y, uint z) {
-    m_grid = EulerianFluidGrid(x, y, z);
+    if (m_grid != nullptr) {
+        delete m_grid;
+    }
+
+    m_grid = new EulerianFluidGrid(glm::uvec3(x, y, z));
     m_grid_updated = true;
     
     // m_grid.setDensity(1.f);
     //m_grid.setDensity(0.3f);
     // m_grid.randomizeDensity();
-    m_grid.topHalfPreset();
+    m_grid->presetSphere();
     // m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = 0.f; });
     // m_grid.forEachCell([](size_t, const glm::uvec3 &_pos, float &_density) { _density = _pos.x == 0 || _pos.y == 0 || _pos.z == 0; });
     // m_grid.forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) { _density = static_cast<float>(_pos.y) / (y+1); });
@@ -477,7 +483,7 @@ void GLScene::setGridsize(uint x, uint y, uint z) {
     //  });
 
     recreateGridTexture();
-    emit gridSizeChanged(m_grid.getSize());
+    emit gridSizeChanged(m_grid->getSize());
 }
 void GLScene::setUpdateLoopEnabled(bool _enabled) {
     m_update_loop_enabled = _enabled;
@@ -511,7 +517,7 @@ void GLScene::sendSignals() const {
     emit camZoomRangeChanged(m_camera.m_zoom_range);
     emit camElasticityChanged(m_camera.m_elasticity);
 
-    emit gridSizeChanged(m_grid.getSize());
+    emit gridSizeChanged(m_grid->getSize());
     emit updateLoopEnabledChanged(m_update_loop_enabled);
     emit customDeltaTimeChanged(m_custom_delta_time);
 }
