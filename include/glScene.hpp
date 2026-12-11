@@ -40,7 +40,7 @@ private:
     QMetaObject::Connection m_cleanup_connection;
 
     bool m_update_loop_enabled{false};
-    bool m_use_custom_delta_time{false};
+    bool m_use_custom_delta_time{true};
     float m_custom_delta_time{1.f / 60.f};
     QTimer m_update_timer;
     QElapsedTimer m_update_clock;
@@ -65,7 +65,7 @@ private:
 
     Camera m_camera;
     EulerianFluidGrid m_grid{
-        {32, 32, 32}
+        {16, 16, 16}
     };
     QOpenGLTexture* m_output_texture;
     QOpenGLTexture* m_grid_densities_texture;

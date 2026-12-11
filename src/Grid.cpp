@@ -421,7 +421,7 @@ void EulerianFluidGrid::update(float p_delta_time) {
 void EulerianFluidGrid::topHalfPreset() {
     m_density.setEachCell(
         [&](const glm::uvec3 & cell){
-            return cell.y > m_size.y / 2 ? 1.f : 0.f;
+            return cell.y > m_size.y / 2 || cell.x > m_size.x / 2 ? 1.f : 0.f;
         }
     );
     m_target_water = computeFluidVolume();
