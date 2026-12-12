@@ -65,7 +65,7 @@ private:
 
     Camera m_camera;
     EulerianFluidGrid m_grid{
-        {16, 16, 16}
+        {4, 4, 4}
     };
     QOpenGLTexture* m_output_texture;
     QOpenGLTexture* m_grid_densities_texture;
