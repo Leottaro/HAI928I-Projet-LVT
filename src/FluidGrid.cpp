@@ -1,3 +1,4 @@
+#include "glm/ext/vector_uint3.hpp"
 #include <FluidGrid.hpp>
 
 
@@ -11,7 +12,7 @@ FluidGrid::FluidGrid(const glm::uvec3& p_size):
     m_world_pos({-0.5f, -0.5f, -0.5f}),
     m_world_cell_size(1.f / p_size.x, 1.f / p_size.y, 1.f / p_size.z),
 
-    m_fluid(p_size, 1u),
+    m_state(p_size, CELL_AIR),
     m_neighbor_count(p_size, 0),
 
     m_density(p_size, 0.f),
@@ -40,6 +41,12 @@ glm::vec3 FluidGrid::sampleVelocity(const glm::vec3 & p_position) const {
         sample(m_velocity_y, p_position - glm::vec3(0.0f, 0.5f, 0.0f), 0.f),
         sample(m_velocity_z, p_position - glm::vec3(0.0f, 0.0f, 0.5f), 0.f)
     );
+}
+
+void FluidGrid::distributeVelocity(const glm::vec3 & p_position, const glm::vec3 & p_velocity) {
+    distribute(m_velocity_x, p_position - glm::vec3(0.5f, 0.0f, 0.0f), p_velocity.x);
+    distribute(m_velocity_y, p_position - glm::vec3(0.0f, 0.5f, 0.0f), p_velocity.y);
+    distribute(m_velocity_z, p_position - glm::vec3(0.0f, 0.0f, 0.5f), p_velocity.z);
 }
 
 
@@ -101,27 +108,27 @@ void FluidGrid::bakeConductance() {
     m_conductance_x.setEachCell([&](const glm::uvec3 & cell){
         glm::uvec3 neighbor = cell;
         neighbor.x += 1u;
-        if (not isCellFluid(cell) or not isCellFluid(neighbor)) return 0.f;
+        if (isCellSolid(cell) or isCellSolid(neighbor) or (isCellAir(cell) and isCellAir(neighbor))) return 0.f;
         return 2.f / (getPhysicalDensity(m_density.getCell(cell)) + getPhysicalDensity(m_density.getCell(neighbor)));
     });
 
     m_conductance_y.setEachCell([&](const glm::uvec3 & cell){
         glm::uvec3 neighbor = cell;
         neighbor.y += 1u;
-        if (not isCellFluid(cell) or not isCellFluid(neighbor)) return 0.f;
+        if (isCellSolid(cell) or isCellSolid(neighbor) or (isCellAir(cell) and isCellAir(neighbor))) return 0.f;
         return 2.f / (getPhysicalDensity(m_density.getCell(cell)) + getPhysicalDensity(m_density.getCell(neighbor)));
     });
 
     m_conductance_z.setEachCell([&](const glm::uvec3 & cell){
         glm::uvec3 neighbor = cell;
         neighbor.z += 1u;
-        if (not isCellFluid(cell) or not isCellFluid(neighbor)) return 0.f;
+        if (isCellSolid(cell) or isCellSolid(neighbor) or (isCellAir(cell) and isCellAir(neighbor))) return 0.f;
         return 2.f / (getPhysicalDensity(m_density.getCell(cell)) + getPhysicalDensity(m_density.getCell(neighbor)));
     });
 }
 
 //      ___                 _
-//     | _ \_ _ ___ ___ ___| |_ ___
+//     | _ \_ _ ___ ___ __ _| |_ ___
 //     |  _/ '_/ -_|_-</ -_)  _(_-<
 //     |_| |_| \___/__/\___|\__/__/
 //
@@ -129,16 +136,35 @@ void FluidGrid::bakeConductance() {
 // Solid grid preset
 
 void FluidGrid::presetVoxelsEmpty() {
-    m_fluid.setEachCell(1u);
+    m_state.setEachCell(CELL_AIR);
+    m_sources.clear();
+    m_voids.clear();
 }
 
 void FluidGrid::presetVoxelsSphere() {
     glm::ivec3 center = m_size / 2u;
-    int radius = 0.4f * std::min(m_size.x, std::min(m_size.y, m_size.z));
-    m_fluid.setEachCell([center, radius](const glm::uvec3 & cell){
+    int radius = 0.3f * std::min(m_size.x, std::min(m_size.y, m_size.z));
+    m_state.setEachCell([center, radius](const glm::uvec3 & cell){
         glm::ivec3 centered_cell = glm::ivec3(cell) - center;
-        return (centered_cell.x * centered_cell.x + centered_cell.y * centered_cell.y + centered_cell.z * centered_cell.z <= radius * radius) ? 0u : 1u;
+        return (centered_cell.x * centered_cell.x + centered_cell.y * centered_cell.y + centered_cell.z * centered_cell.z <= radius * radius) ? CELL_SOLID : CELL_AIR;
     });
+
+    m_sources.clear();
+    m_voids.clear();
+
+    m_sources.push_back(glm::uvec3(m_size.x / 2, m_size.y - 1, m_size.z / 2));
+    m_sources.push_back(glm::uvec3(m_size.x / 2 + 1, m_size.y - 1, m_size.z / 2));
+    m_sources.push_back(glm::uvec3(m_size.x / 2, m_size.y - 1, m_size.z / 2 + 1));
+    m_sources.push_back(glm::uvec3(m_size.x / 2 + 1, m_size.y - 1, m_size.z / 2 + 1));
+    m_sources.push_back(glm::uvec3(m_size.x / 2, m_size.y - 2, m_size.z / 2));
+    m_sources.push_back(glm::uvec3(m_size.x / 2 + 1, m_size.y - 2, m_size.z / 2));
+    m_sources.push_back(glm::uvec3(m_size.x / 2, m_size.y - 2, m_size.z / 2 + 1));
+    m_sources.push_back(glm::uvec3(m_size.x / 2 + 1, m_size.y - 2, m_size.z / 2 + 1));
+
+    m_voids.push_back(glm::uvec3(m_size.x / 2, 0, m_size.z / 2));
+    m_voids.push_back(glm::uvec3(m_size.x / 2 + 1, 0, m_size.z / 2));
+    m_voids.push_back(glm::uvec3(m_size.x / 2, 0, m_size.z / 2 + 1));
+    m_voids.push_back(glm::uvec3(m_size.x / 2 + 1, 0, m_size.z / 2 + 1));
 }
 
 
@@ -182,15 +208,24 @@ void FluidGrid::presetTopHalf() {
 
 void FluidGrid::presetSphere() {
     presetVoxelsSphere();
-    presetDensityTopHalf();
+    presetDensityEmpty();
     presetVelocityWave();
     afterPreset();
 }
 
 void FluidGrid::afterPreset() {
     bakeNeighborCount();
+
+    // Every solid cell has 0 density
     m_density.forEachCell([&](const glm::uvec3 & cell, float & density){
-        density = isCellFluid(cell) ? density : 0.f;
+        density = isCellSolid(cell) ? 0.f : density;
+    });
+
+    // Every air cell with non 0 density is fluid
+    m_state.forEachCell([&](const glm::uvec3 & cell, uint8_t & state){
+        if (state == CELL_AIR and m_density.getCell(cell) > 0.01f) {
+            state = CELL_FLUID;
+        }
     });
 }
 
@@ -204,8 +239,8 @@ void FluidGrid::afterPreset() {
 void FluidGrid::pressureSolverStep(const float p_delta_time) {
     const float dx = m_world_cell_size.x;
 
-    m_pressure.forEachCell([&](const glm::uvec3 & c, float & pressure) {
-        if (not m_fluid.getCell(c)) { pressure = 0.f; return; }
+    m_pressure.forEachCell([&](const glm::uvec3 & cell, float & pressure) {
+        if (isCellSolid(cell)) { pressure = 0.f; return; }
 
         float weight_sum = 0.f;
         float weighted_pressure = 0.f;
@@ -216,16 +251,16 @@ void FluidGrid::pressureSolverStep(const float p_delta_time) {
         };
 
 
-        if (c.x + 1 < m_size.x) addFace(m_conductance_x.getCell(c),                     c + glm::uvec3(1,0,0));
-        if (c.x > 0)            addFace(m_conductance_x.getCell(c - glm::uvec3(1,0,0)), c - glm::uvec3(1,0,0));
-        if (c.y + 1 < m_size.y) addFace(m_conductance_y.getCell(c),                     c + glm::uvec3(0,1,0));
-        if (c.y > 0)            addFace(m_conductance_y.getCell(c - glm::uvec3(0,1,0)), c - glm::uvec3(0,1,0));
-        if (c.z + 1 < m_size.z) addFace(m_conductance_z.getCell(c),                     c + glm::uvec3(0,0,1));
-        if (c.z > 0)            addFace(m_conductance_z.getCell(c - glm::uvec3(0,0,1)), c - glm::uvec3(0,0,1));
+        if (cell.x + 1 < m_size.x) addFace(m_conductance_x.getCell(cell),                     cell + glm::uvec3(1,0,0));
+        if (cell.x > 0)            addFace(m_conductance_x.getCell(cell - glm::uvec3(1,0,0)), cell - glm::uvec3(1,0,0));
+        if (cell.y + 1 < m_size.y) addFace(m_conductance_y.getCell(cell),                     cell + glm::uvec3(0,1,0));
+        if (cell.y > 0)            addFace(m_conductance_y.getCell(cell - glm::uvec3(0,1,0)), cell - glm::uvec3(0,1,0));
+        if (cell.z + 1 < m_size.z) addFace(m_conductance_z.getCell(cell),                     cell + glm::uvec3(0,0,1));
+        if (cell.z > 0)            addFace(m_conductance_z.getCell(cell - glm::uvec3(0,0,1)), cell - glm::uvec3(0,0,1));
 
         if (weight_sum <= 0.f) { pressure = 0.f; return; }
 
-        const glm::vec3 div = m_divergence.getCell(c);
+        const glm::vec3 div = m_divergence.getCell(cell);
         pressure = (weighted_pressure - dx * (div.x + div.y + div.z) / p_delta_time) / weight_sum;
     });
 }

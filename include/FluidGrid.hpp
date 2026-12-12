@@ -5,6 +5,11 @@
 #include <GridBase.hpp>
 
 
+const uint8_t CELL_SOLID = 0u;
+const uint8_t CELL_FLUID = 1u;
+const uint8_t CELL_AIR   = 2u;
+
+
 // A class holding the minimal things needed to render and process a fluid grid : constructors, density getters, update, some presets, ...
 
 class FluidGrid {
@@ -17,8 +22,10 @@ protected:
 
     // Data
     // Static grids that shouldn't change through the simulation (or at least through a simulation step)
-    GridBase<uint8_t> m_fluid;  // A grid that stores if the cell is fluid or not (ie not solid walls)
-    GridBase<uint8_t> m_neighbor_count;  // The number of fluid neighbors to each cell
+    GridBase<uint8_t> m_state;             // A grid that stores the kind of cell this is : 0 for solid, 1 for fluid, 2 for cell
+    GridBase<uint8_t> m_neighbor_count;    // The number of fluid neighbors to each cell
+    std::vector<glm::uvec3> m_sources;     // Cells that must always contain water
+    std::vector<glm::uvec3> m_voids;       // Cells that must never contain water
 
     // Variable grids commonly used in the simulation
     GridBase<float> m_density;
@@ -49,18 +56,24 @@ protected:
     //      \___\___|\__|\__\___|_| /__/ \_____|  |___/\___|\__|\__\___|_| /__/
     //
 
-    inline bool isCellFluid(const glm::ivec3 & p_cell) const {
-        return m_fluid.getCellOrElse(p_cell, 0u) != 0u;
+    inline bool isCellSolid(const glm::uvec3 & p_cell) const {
+        return m_state.getCellOrElse(p_cell, CELL_SOLID) == CELL_SOLID;
+    }
+
+    inline bool isCellFluid(const glm::uvec3 & p_cell) const {
+        return m_state.getCellOrElse(p_cell, CELL_SOLID) == CELL_FLUID;
+    }
+
+   inline bool isCellAir(const glm::uvec3 & p_cell) const {
+        return m_state.getCellOrElse(p_cell, CELL_SOLID) == CELL_AIR;
     }
 
 
-    inline void setCellFluid(const glm::uvec3 & p_cell, const bool p_fluid) {
-        m_fluid.setCell(p_cell, p_fluid ? 1u : 0u);
-    }
 
     // Interpolate the velocity in between grid indices.
     // (0.f, 0.f, 0.f) corresponds to the center of the (0, 0, 0) cell.
     glm::vec3 sampleVelocity(const glm::vec3 & p_position) const;
+    void distributeVelocity(const glm::vec3 & p_position, const glm::vec3 & p_velocity);
 
 
     //      ___       _   _
@@ -93,8 +106,8 @@ protected:
     // The main steps of the physics simulation
     virtual void advection(const float p_delta_time) = 0;          // Move things around
     virtual void integrateVelocity(const float p_delta_time) = 0;  // Integrate external forces (gravity, wind, ...)
-    void projection(const float p_delta_time);               // Make fluid incompressible
-    virtual void endStep() = 0;                              // Housekeeping (fix volume if necessary)
+    void projection(const float p_delta_time);                     // Make fluid incompressible
+    virtual void endStep() = 0;                                    // Housekeeping (fix volume if necessary)
 
 
 public:
@@ -117,8 +130,8 @@ public:
         return m_density;
     };
 
-    inline const GridBase<uint8_t> & getFluidMask() const {
-        return m_fluid;
+    inline const GridBase<uint8_t> & getStateGrid() const {
+        return m_state;
     }
 
     inline glm::vec3 getWorldPos() const {

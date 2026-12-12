@@ -101,4 +101,16 @@ void EulerianFluidGrid::endStep() {
             density = std::clamp(density - k * density * (1.f - density), 0.f, 1.f);
         });
     }
+
+    // Handle voids and sources
+    for (const glm::uvec3 & source: m_sources) {
+        float & density_at_source = m_density.getCellRef(source);
+        m_target_water += 1.f - density_at_source;
+        density_at_source = 1.f;
+    }
+    for (const glm::uvec3 & void_cell: m_voids) {
+        float & density_at_void = m_density.getCellRef(void_cell);
+        m_target_water -= density_at_void;
+        density_at_void = 0.f;
+    }
 }

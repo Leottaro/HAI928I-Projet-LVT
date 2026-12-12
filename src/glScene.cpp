@@ -122,7 +122,7 @@ void GLScene::uploadGridTexture() {
 
     QOpenGLPixelTransferOptions options;
     options.setAlignment(1);
-    m_grid_fluids_texture->setData(QOpenGLTexture::Red_Integer, QOpenGLTexture::UInt8, m_grid->getFluidMask().getDataVector().data(), &options);
+    m_grid_fluids_texture->setData(QOpenGLTexture::Red_Integer, QOpenGLTexture::UInt8, m_grid->getStateGrid().getDataVector().data(), &options);
 }
 
 void GLScene::setGridTextureFilter() {
@@ -472,7 +472,7 @@ void GLScene::setGridsize(uint x, uint y, uint z) {
     // m_grid.setDensity(1.f);
     //m_grid.setDensity(0.3f);
     // m_grid.randomizeDensity();
-    m_grid->presetSphere();
+    m_grid->presetTopHalf();
     // m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = 0.f; });
     // m_grid.forEachCell([](size_t, const glm::uvec3 &_pos, float &_density) { _density = _pos.x == 0 || _pos.y == 0 || _pos.z == 0; });
     // m_grid.forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) { _density = static_cast<float>(_pos.y) / (y+1); });
