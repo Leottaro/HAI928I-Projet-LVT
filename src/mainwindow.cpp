@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
-#include <qwidget.h>
 #include <string>
 #include <type_traits>
 
@@ -165,11 +164,11 @@ void MainWindow::buildRenderMenu() {
     });
     render_menu->addAction(grid_texture_filter);
 
-    QAction* cache_distance_to_sun = new QAction(m_scene->getDoCacheDistancesToSun() ? tr("Disable Cache Distances To Sun") : tr("Enable Cache Distances To Sun"));
-    connect(cache_distance_to_sun, &QAction::triggered, this, [this, cache_distance_to_sun]() {
-        cache_distance_to_sun->setText(m_scene->toggleDoCacheDistancesToSun() ? tr("Disable Cache Distances To Sun") : tr("Enable Cache Distances To Sun"));
+    QAction* cache_densities_to_sun = new QAction(m_scene->getDoCacheDensitiesToSun() ? tr("Disable Cache Densities To Sun") : tr("Enable Cache Densities To Sun"));
+    connect(cache_densities_to_sun, &QAction::triggered, this, [this, cache_densities_to_sun]() {
+        cache_densities_to_sun->setText(m_scene->toggleDoCacheDensitiesToSun() ? tr("Disable Cache Densities To Sun") : tr("Enable Cache Densities To Sun"));
     });
-    render_menu->addAction(cache_distance_to_sun);
+    render_menu->addAction(cache_densities_to_sun);
 
     buildDoubleSpinBoxRow<3>("Fluid Scattering Coefs", m_scene, &GLScene::scatteringCoefsChanged, this, [this](uint i, double v) { m_scene->setScatteringCoefsAxis(i, v); }, nullptr, render_menu);
 

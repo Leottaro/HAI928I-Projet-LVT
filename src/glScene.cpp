@@ -3,9 +3,7 @@
 #include "Grid.hpp"
 
 #include <memory>
-#include <qcolor.h>
-#include <qopenglext.h>
-#include <qopengltexture.h>
+#include <QFile>
 #include <vector>
 
 #include <QElapsedTimer>
@@ -125,8 +123,8 @@ void GLScene::uploadGridTexture() {
 
 void GLScene::setGridTextureFilter() {
     makeCurrent();
+    
     QOpenGLTexture::Filter filter = m_linear_grid_texture_sample ? QOpenGLTexture::Filter::Linear : QOpenGLTexture::Filter::Nearest;
-
     m_grid_densities_texture->setMinMagFilters(filter, filter);
     m_grid_densities_texture->setBorderColor(0, 0, 0, 1);
     m_grid_densities_texture->setWrapMode(QOpenGLTexture::WrapMode::ClampToEdge);
@@ -135,9 +133,10 @@ void GLScene::setGridTextureFilter() {
     m_grid_fluids_texture->setBorderColor(0, 0, 0, 1);
     m_grid_fluids_texture->setWrapMode(QOpenGLTexture::WrapMode::ClampToEdge);
 
-    m_densities_to_sun_texture->setMinMagFilters(filter, filter);
+    m_densities_to_sun_texture->setMinMagFilters(QOpenGLTexture::Filter::Linear, QOpenGLTexture::Filter::Linear);
     m_densities_to_sun_texture->setBorderColor(0, 0, 0, 1);
     m_densities_to_sun_texture->setWrapMode(QOpenGLTexture::WrapMode::ClampToEdge);
+
     doneCurrent();
 }
 
@@ -145,7 +144,7 @@ void GLScene::recreateGridTexture() {
     if (m_grid_densities_texture->isCreated())
         m_grid_densities_texture->destroy();
     m_grid_densities_texture->create();
-    m_grid_densities_texture->setFormat(QOpenGLTexture::R32F);
+    m_grid_densities_texture->setFormat(QOpenGLTexture::TextureFormat::R32F);
     m_grid_densities_texture->setSize(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
     m_grid_densities_texture->setMipLevels(1);
     m_grid_densities_texture->allocateStorage();
@@ -153,7 +152,7 @@ void GLScene::recreateGridTexture() {
     if (m_grid_fluids_texture->isCreated())
         m_grid_fluids_texture->destroy();
     m_grid_fluids_texture->create();
-    m_grid_fluids_texture->setFormat(QOpenGLTexture::R8U);
+    m_grid_fluids_texture->setFormat(QOpenGLTexture::TextureFormat::R8U);
     m_grid_fluids_texture->setSize(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
     m_grid_fluids_texture->setMipLevels(1);
     m_grid_fluids_texture->allocateStorage();
@@ -161,7 +160,7 @@ void GLScene::recreateGridTexture() {
     if (m_densities_to_sun_texture->isCreated())
         m_densities_to_sun_texture->destroy();
     m_densities_to_sun_texture->create();
-    m_densities_to_sun_texture->setFormat(QOpenGLTexture::R32F);
+    m_densities_to_sun_texture->setFormat(QOpenGLTexture::TextureFormat::R32F);
     m_densities_to_sun_texture->setSize(m_grid.getSize().x + 1, m_grid.getSize().y + 1, m_grid.getSize().z + 1);
     m_densities_to_sun_texture->setMipLevels(1);
     m_densities_to_sun_texture->allocateStorage();
@@ -184,6 +183,31 @@ void GLScene::recreateOutputTexture(int w, int h) {
     m_output_texture->setWrapMode(QOpenGLTexture::ClampToEdge);
 }
 
+void GLScene::passUniforms(QOpenGLExtraFunctions *f, QOpenGLShaderProgram* program) {
+    f->glBindImageTexture(0, m_output_texture->textureId(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA8);
+    f->glUniform1ui(program->uniformLocation("n_samples"), m_samples);
+    program->setUniformValue("inv_n_samples", float(1.f / m_samples));
+    f->glUniform1ui(program->uniformLocation("display_type"), static_cast<uint>(m_display_type));
+    program->setUniformValue("scattering_coefs", m_scattering_coefs);
+    program->setUniformValue("sun_pos", m_sun_pos);
+
+    program->setUniformValue("near_plane", m_camera.m_near_far.x());
+    program->setUniformValue("cam_pos", m_camera.getCamPos());
+    program->setUniformValue("inv_viewproj", (m_camera.getProjection() * m_camera.getView()).inverted());
+    program->setUniformValue("inv_screen", QVector2D{static_cast<float>(1. / size().width()), static_cast<float>(1. / size().height())});
+
+    m_grid_densities_texture->bind(1);
+    m_grid_fluids_texture->bind(2);
+    f->glUniform3ui(program->uniformLocation("grid_size"), m_grid.getSize()[0], m_grid.getSize()[1], m_grid.getSize()[2]);
+    f->glUniform3f(program->uniformLocation("inv_grid_size"), 1.f / float(m_grid.getSize()[0]), 1.f / float(m_grid.getSize()[1]), 1.f / float(m_grid.getSize()[2]));
+    f->glUniform3f(program->uniformLocation("inv_grid_size_plus_one"), 1.f / float(1 + m_grid.getSize()[0]), 1.f / float(1 + m_grid.getSize()[1]), 1.f / float(1 + m_grid.getSize()[2]));
+    program->setUniformValue("grid_pos", glm_to_QVector(m_grid.getWorldPos()));
+    program->setUniformValue("grid_cell_dims", glm_to_QVector(m_grid.getWorldCellSize()));
+    f->glUniform3f(program->uniformLocation("inv_grid_cell_dims"), 1.f / float(m_grid.getWorldCellSize()[0]), 1.f / float(m_grid.getWorldCellSize()[1]), 1.f / float(m_grid.getWorldCellSize()[2]));
+
+    f->glUniform1ui(program->uniformLocation("do_cache_distances_to_sun"), static_cast<uint>(m_do_cache_densities_to_sun));
+}
+
 void GLScene::paintGL() {
     QElapsedTimer timer;
     timer.start();
@@ -194,41 +218,26 @@ void GLScene::paintGL() {
     
     if (m_grid_updated) {
         uploadGridTexture();
-        m_grid_updated = false;
+    }
+
+    if (m_display_type == DisplayType::Volumetric && m_grid_updated && (m_do_cache_densities_to_sun)) {
+        m_compute_cache_program->bind();
+
+        passUniforms(f, m_compute_cache_program.get());
+             
+        f->glBindImageTexture(3, m_densities_to_sun_texture->textureId(), 0, GL_TRUE, 0, GL_WRITE_ONLY, GL_R32F);
+        f->glDispatchCompute(m_grid.getSize().x / 8 + 1, m_grid.getSize().y / 8 + 1, m_grid.getSize().x / 8 + 1);
+        f->glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+        
+        m_compute_cache_program->release();
     }
 
     m_compute_program->bind();
 
-    // Compute - Uniforms
-    f->glBindImageTexture(0, m_output_texture->textureId(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA8);
-    f->glUniform1ui(m_compute_program->uniformLocation("n_samples"), m_samples);
-    f->glUniform1ui(m_compute_program->uniformLocation("display_type"), static_cast<uint>(m_display_type));
-    m_compute_program->setUniformValue("scattering_coefs", m_scattering_coefs);
-    m_compute_program->setUniformValue("sun_pos", m_sun_pos);
-
-    m_compute_program->setUniformValue("near_plane", m_camera.m_near_far.x());
-    m_compute_program->setUniformValue("cam_pos", m_camera.getCamPos());
-    m_compute_program->setUniformValue("viewproj_inverse", (m_camera.getProjection() * m_camera.getView()).inverted());
-    m_compute_program->setUniformValue("inv_screen", QVector2D{static_cast<float>(1. / size().width()), static_cast<float>(1. / size().height())});
-
-    m_grid_densities_texture->bind(3);
-    m_grid_fluids_texture->bind(4);
-    f->glUniform3ui(m_compute_program->uniformLocation("grid_size"), m_grid.getSize()[0], m_grid.getSize()[1], m_grid.getSize()[2]);
-    m_compute_program->setUniformValue("grid_pos", glm_to_QVector(m_grid.getWorldPos()));
-    m_compute_program->setUniformValue("grid_cell_dims", glm_to_QVector(m_grid.getWorldCellSize()));
-
-    if (m_display_type == DisplayType::Volumetric && m_do_cache_distances_to_sun) {
-        // Compute - densities to sun
-        f->glUniform1ui(m_compute_program->uniformLocation("compute_pass"), static_cast<uint>(ComputePass::CacheDensitiesToSun));
-        f->glBindImageTexture(1, m_densities_to_sun_texture->textureId(), 0, GL_TRUE, 0, GL_WRITE_ONLY, GL_R32F);
-        f->glDispatchCompute((m_grid.getSize().x + 8) / 8, (m_grid.getSize().y + 8) / 8, m_grid.getSize().z + 1);
-        f->glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
-    }
-
-    // Compute - render volume
-    f->glUniform1ui(m_compute_program->uniformLocation("compute_pass"), static_cast<uint>(m_do_cache_distances_to_sun ? ComputePass::RenderVolumeWithCached : ComputePass::RenderVolumeWithoutCached));
-    m_densities_to_sun_texture->bind(2);
-    f->glDispatchCompute((m_output_texture->width() + 7) / 8, (m_output_texture->height() + 7) / 8, 1);
+    passUniforms(f, m_compute_program.get());
+    
+    m_densities_to_sun_texture->bind(4);
+    f->glDispatchCompute((m_output_texture->width() + 15) / 16, (m_output_texture->height() + 15) / 16, 1);
     f->glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
     m_compute_program->release();
@@ -241,6 +250,8 @@ void GLScene::paintGL() {
     m_display_program->release();
 
     f->glFinish();
+
+    m_grid_updated = false;
 }
 
 void GLScene::resizeGL(int w, int h) {
@@ -262,14 +273,34 @@ void GLScene::cleanupGL() {
 }
 
 bool GLScene::recompileShaders() {
+    QFile compute_shader_file(COMPUTE_SHADER_FILE);
+    if (!compute_shader_file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    QByteArray compute_shader_source = compute_shader_file.readAll();
     m_compute_program.reset(new QOpenGLShaderProgram());
-    if (!m_compute_program->addShaderFromSourceFile(QOpenGLShader::Compute, COMPUTE_SHADER_FILE))
+    if (!m_compute_program->addShaderFromSourceCode(QOpenGLShader::Compute, compute_shader_source.constData()))
         return false;
     if (!m_compute_program->link())
         return false;
     if (!m_compute_program->bind())
         return false;
     m_compute_program->release();
+
+    const int version_end = compute_shader_source.indexOf('\n', compute_shader_source.indexOf("#version"));
+    if (version_end >= 0) {
+        compute_shader_source.insert(version_end + 1, "#define IS_CACHE_PASS\n");
+    } else {
+        compute_shader_source.prepend("#define IS_CACHE_PASS\n");
+    }
+    m_compute_cache_program.reset(new QOpenGLShaderProgram());
+    if (!m_compute_cache_program->addShaderFromSourceCode(QOpenGLShader::Compute, compute_shader_source.constData()))
+        return false;
+    if (!m_compute_cache_program->link())
+        return false;
+    if (!m_compute_cache_program->bind())
+        return false;
+    m_compute_cache_program->release();
 
     m_display_program.reset(new QOpenGLShaderProgram());
     if (!m_display_program->addShaderFromSourceFile(QOpenGLShader::Vertex, VERTEX_SHADER_FILE))
@@ -364,9 +395,9 @@ void GLScene::setLinearGridTextureSample(bool _enabled) {
     emit linearGridTextureSampleChanged(m_linear_grid_texture_sample);
     update();
 }
-void GLScene::setDoCacheDistancesToSun(bool _enabled) {
-    m_do_cache_distances_to_sun = _enabled;
-    emit doCacheDistancesToSunChanged(m_do_cache_distances_to_sun);
+void GLScene::setDoCacheDensitiesToSun(bool _enabled) {
+    m_do_cache_densities_to_sun = _enabled;
+    emit doCacheDensitiesToSunChanged(m_do_cache_densities_to_sun);
     update();
 }
 void GLScene::setSunPos(const QVector3D &_sun_pos) {
