@@ -22,9 +22,9 @@
 #include <QWheelEvent>
 #include <QWidget>
 
-enum class DisplayType : uint { AIP, MIP, TotalDensity, Volumetric, __COUNT };
+enum class DisplayType : uint { AIP, MIP, TotalDensity, Volumetric, TotalDensitySurface, VolumetricSurface, __COUNT };
 inline static constexpr uint NB_DISPLAY_TYPE{static_cast<uint>(DisplayType::__COUNT)};
-inline static constexpr std::array<const char*, NB_DISPLAY_TYPE> DISPLAY_TYPES_STR{"AIP", "MIP", "TotalDensity", "Volumetric"};
+inline static constexpr std::array<const char*, NB_DISPLAY_TYPE> DISPLAY_TYPES_STR{"AIP", "MIP", "TotalDensity", "Volumetric", "TotalDensitySurface", "VolumetricSurface"};
 inline static constexpr const char* displayTypeToString(DisplayType _type) {
     return DISPLAY_TYPES_STR[static_cast<uint>(_type)];
 }
@@ -57,14 +57,14 @@ private:
 
     uint m_samples{1u};
     DisplayType m_display_type{DisplayType::Volumetric};
-    bool m_do_cache_densities_to_sun{true};
     bool m_linear_grid_texture_sample{true};
+    bool m_do_cache_densities_to_sun{true};
     QVector3D m_scattering_coefs{10., 8., 3.};
     QVector3D m_sun_pos{0., 1.2, 0.};
 
     Camera m_camera;
     EulerianFluidGrid m_grid{
-        {16, 16, 16}
+        {8, 8, 8}
     };
     QOpenGLTexture* m_output_texture;
     QOpenGLTexture* m_grid_densities_texture;
@@ -121,7 +121,7 @@ public slots:
     void updateObjects();
     void updateGrid(float _delta_time);
     void updateGrid() { updateGrid(m_custom_delta_time); }
-    bool recompileShaders();
+    void recompileShaders();
     void sendSignals() const;
 
     void setSamples(int _samples);

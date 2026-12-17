@@ -9,8 +9,7 @@ const float PI = 3.14159265359;
 const float AIR_REFRACTIVE_INDEX = 1.00027717;
 const float FLUID_REFRACTIVE_INDEX = 1.3325;
 const float FLUID_DENSITY_TRESHOLD = 0.5;
-const uint RAY_STACK_SIZE = 10;
-const float FULL_REFRACTION_TRESHOLD = 0.05;
+const uint RAY_STACK_SIZE = 3; // TODO: temporal machin là (on accumule les frames) à la place des samples
 
 const vec3 NON_FLUID_COLOR = vec3(0.298039, 0.686275, 0.313725);
 const vec3 GROUND_COLOR1 = vec3(0.24, 0.22, 0.20);
@@ -19,9 +18,9 @@ const vec3 SKY_HORIZON_COLOR = vec3(0.188, 0.812, 1.0);
 const vec3 SKY_ZENITH_COLOR = vec3(0.08, 0.37, 0.73);
 
 layout(location = 0, binding = 0, rgba8) uniform image2D output_texture;
-uniform uint n_samples; // TODO: temporal machin là (on accumule les frames)
+uniform uint n_samples; // TODO: temporal machin là (on accumule les frames) à la place des samples
 uniform float inv_n_samples;
-uniform uint display_type; // 0 = CamAIP, 1 = CamMIP, 2 = TotalDensity, 3 = Volumetric
+uniform uint display_type; // 0 = AIP, 1 = MIP, 2 = TotalDensity, 3 = Volumetric, 4 = TotalDensitySurface, 5 = VolumetricSurface
 uniform vec3 scattering_coefs;
 
 // TODO: multiple lights
@@ -108,15 +107,15 @@ vec3 applyTransformation(vec3 vec, float w, mat4 transfo) {
 // https://www.researchgate.net/publication/2611491_A_Fast_Voxel_Traversal_Algorithm_for_Ray_Tracing
 struct VoxelTraversalData {
     uvec3 current_cell_pos;
-    vec3 t_delta, t_max;
-    uvec3 step;
+    vec3 t_delta;
+    vec3 t_max;
 
-    vec3 origin, dir, inv_dir, sgn_dir;
+    vec3 origin;
+    vec3 dir;
 
-    float t_in, t_out;
-    uint axis_in, axis_out;
-    vec3 p_in, p_out;
-    vec3 n_in, n_out;
+    vec3 p_in; float t_in;
+    vec3 n_in;
+    vec3 p_out; float t_out;
 };
 uint getStepAxis(in vec3 t_max) {
     return t_max.x < t_max.y && t_max.x < t_max.z ? 0u : t_max.x >= t_max.y && t_max.y < t_max.z ? 1u : 2u;
@@ -144,18 +143,18 @@ bool intersectAABB(vec3 _aabb_min, vec3 _aabb_max, vec3 _ray_origin, vec3 _inv_d
     return t_enter < t_exit && t_exit > 0.;
 }
 bool initRayTraversal(vec3 _ray_origin, vec3 _ray_dir, out VoxelTraversalData traversal) {
-    if (length(_ray_dir) < 1.e-4) 
+    if (length(_ray_dir) < 1.e-4)
         return false;
-    
+
     traversal.origin = _ray_origin;
     traversal.dir = _ray_dir;
-    traversal.inv_dir = clamp(1. / traversal.dir, vec3(-FLT_MAX), vec3(FLT_MAX));
-    traversal.sgn_dir = sign(traversal.inv_dir);
+    vec3 inv_dir = clamp(1. / traversal.dir, vec3(-FLT_MAX), vec3(FLT_MAX));
+    vec3 sgn_dir = sign(traversal.dir);
 
     // Grid AABB intersection
     float t_enter, t_exit;
     uint axis_enter, axis_exit;
-    if (!intersectAABB(grid_pos, grid_pos + grid_size * grid_cell_dims, traversal.origin, traversal.inv_dir, t_enter, t_exit, axis_enter, axis_exit))
+    if (!intersectAABB(grid_pos, grid_pos + grid_size * grid_cell_dims, traversal.origin, inv_dir, t_enter, t_exit, axis_enter, axis_exit))
         return false;
     t_enter = max(t_enter, 0);
 
@@ -164,39 +163,36 @@ bool initRayTraversal(vec3 _ray_origin, vec3 _ray_dir, out VoxelTraversalData tr
     vec3 enter_pos_grid_ref = (traversal.origin - grid_pos) * inv_grid_cell_dims;
     traversal.current_cell_pos = uvec3(clamp(floor(enter_pos_grid_ref), vec3(0), vec3(grid_size - 1)));
 
-    vec3 next_boundary = vec3(traversal.current_cell_pos) + 0.5 * (1. + traversal.sgn_dir);
-    traversal.t_max = (next_boundary - enter_pos_grid_ref) * grid_cell_dims * traversal.inv_dir;
-    traversal.t_delta = grid_cell_dims * traversal.inv_dir * traversal.sgn_dir;
-    traversal.step = uvec3(ivec3(traversal.sgn_dir));
+    vec3 next_boundary = vec3(traversal.current_cell_pos) + 0.5 * (1. + sgn_dir);
+    traversal.t_max = (next_boundary - enter_pos_grid_ref) * grid_cell_dims * inv_dir;
+    traversal.t_delta = grid_cell_dims * inv_dir * sgn_dir;
 
-    traversal.axis_in = axis_enter;
     traversal.t_in = 0.;
     traversal.p_in = traversal.origin;
     traversal.n_in = vec3(0.);
-    traversal.n_in[traversal.axis_in] = -traversal.sgn_dir[traversal.axis_in];
+    traversal.n_in[axis_enter] = -sgn_dir[axis_enter];
 
-    traversal.axis_out = getStepAxis(traversal.t_max);
-    traversal.t_out = traversal.t_max[traversal.axis_out];
+    uint axis_out = getStepAxis(traversal.t_max);
+    traversal.t_out = traversal.t_max[axis_out];
     traversal.p_out = traversal.origin + traversal.t_out * traversal.dir;
-    traversal.n_out = vec3(0.);
-    traversal.n_out[traversal.axis_out] = -traversal.sgn_dir[traversal.axis_out];
 
     return true;
 }
 bool stepRayTraversal(inout VoxelTraversalData traversal) {
-    traversal.axis_in = traversal.axis_out;
+    uint axis_in = getStepAxis(traversal.t_max);
+    float sgn_dir_axis = sign(traversal.dir[axis_in]);
     traversal.t_in = traversal.t_out;
     traversal.p_in = traversal.p_out;
-    traversal.n_in = traversal.n_out;
+    traversal.n_in = vec3(0.);
+    traversal.n_in[axis_in] = -sgn_dir_axis;
 
-    traversal.current_cell_pos[traversal.axis_out] += traversal.step[traversal.axis_out];
-    traversal.t_max[traversal.axis_out] += traversal.t_delta[traversal.axis_out];
+    uint step = uint(int(sgn_dir_axis));
+    traversal.current_cell_pos[axis_in] += step;
+    traversal.t_max[axis_in] += traversal.t_delta[axis_in];
 
-    traversal.axis_out = getStepAxis(traversal.t_max);
-    traversal.t_out = traversal.t_max[traversal.axis_out];
+    uint axis_out = getStepAxis(traversal.t_max);
+    traversal.t_out = traversal.t_max[axis_out];
     traversal.p_out = traversal.origin + traversal.t_out * traversal.dir;
-    traversal.n_out = vec3(0.);
-    traversal.n_out[traversal.axis_out] = -traversal.sgn_dir[traversal.axis_out];
 
     return !any(greaterThanEqual(traversal.current_cell_pos, grid_size));
 }
@@ -224,8 +220,7 @@ vec3 sampleEnvironment(vec3 dir) {
 }
 
 float sampleDensityGridRelative(vec3 p) {
-    float sampled_density = texture(grid_densities, (p + 0.5) * inv_grid_size).r;
-    return sampled_density;
+    return texture(grid_densities, (p + 0.5) * inv_grid_size).r;
 }
 float sampleDensity(vec3 p) {
     return sampleDensityGridRelative((p - grid_pos) * inv_grid_cell_dims);
@@ -238,7 +233,7 @@ bool isFluid(vec3 p) {
     return isFluidGridRelative((p - grid_pos) * inv_grid_cell_dims);
 }
 float sampleSunTotalDensityRelative(vec3 p) {
-    return texture(cached_densities_to_sun, (p + 0.5) * inv_grid_size_plus_one).r;
+    return texture(cached_densities_to_sun, p * inv_grid_size_plus_one).r;
 }
 float sampleSunTotalDensity(vec3 p) {
     return sampleSunTotalDensityRelative((p - grid_pos) * inv_grid_cell_dims);
@@ -266,7 +261,7 @@ float refractOrReflect(vec3 in_dir, vec3 normal, float density_from, float densi
     reflected_dir = normalize(reflect(in_dir, normal));
     refracted_dir = refract(in_dir, normal, eta);
     if (sin_out_sq >= 1.) {
-        return FLT_MAX;
+        return 1.;
     }
     refracted_dir = normalize(refracted_dir);
     
@@ -279,7 +274,7 @@ float refractOrReflect(vec3 in_dir, vec3 normal, float density_from, float densi
     float perpendicular = (c - d) / (c + d); // Rs
     return 0.5 * (parallel * parallel + perpendicular * perpendicular); // Reff
 }
-void findSurfaceT(inout VoxelTraversalData traversal, inout bool inside_fluid) {
+void findSurfaceT(inout VoxelTraversalData traversal, bool inside_fluid) {
     float t_before_surface = traversal.t_in;
     for (int _ = 0; _ < 16; _++) {
         float t_mid = 0.5 * (t_before_surface + traversal.t_out);
@@ -292,32 +287,32 @@ void findSurfaceT(inout VoxelTraversalData traversal, inout bool inside_fluid) {
     }
     traversal.p_out = traversal.origin + traversal.t_out * traversal.dir;
 }
-const vec3 dx = vec3(1., 0., 0.) * 1.e-4;
-const vec3 dy = vec3(0., 1., 0.) * 1.e-4;
-const vec3 dz = vec3(0., 0., 1.) * 1.e-4;
+const vec3 dx = vec3(1., 0., 0.) * 1.e-2;
+const vec3 dy = vec3(0., 1., 0.) * 1.e-2;
+const vec3 dz = vec3(0., 0., 1.) * 1.e-2;
 vec3 computeDensityGradient(vec3 p) {
-    return normalize(vec3(
+    vec3 gradient = vec3(
         sampleDensity(p + dx) - sampleDensity(p - dx),
         sampleDensity(p + dy) - sampleDensity(p - dy),
         sampleDensity(p + dz) - sampleDensity(p - dz)
-    ));
+    );
+    return normalize(gradient);
 }
 
-vec4 reftactOrReflectRay(inout VoxelTraversalData traversal, inout vec3 transmittance, inout bool inside_fluid, inout PendingRay[RAY_STACK_SIZE] pending_rays, inout uint pending_count, float view_ray_density_in, float sun_density_in) {
+vec3 reftactOrReflectRay(vec3 surface_normal, inout VoxelTraversalData traversal, inout vec3 transmittance, inout bool inside_fluid, inout PendingRay[RAY_STACK_SIZE] pending_rays, inout uint pending_count, float view_ray_density_in, float sun_density_in) {
     float d_from = inside_fluid ? 1. : 0.;
-    vec3 surface_normal = computeDensityGradient(traversal.p_out);
     if (any(isnan(surface_normal)))
-        return vec4(1., 0., 0., 1.); // TODO: que faire ?
+        return vec3(1., 0., 0.); // TODO: que faire ?
 
     vec3 refracted_dir, reflected_dir;
     float reflectance = refractOrReflect(traversal.dir, surface_normal, d_from, 1. - d_from, refracted_dir, reflected_dir);
     if (reflectance >= 1.) { // total reflection : on reste dans le même milieu
         if (!initRayTraversal(traversal.p_out, reflected_dir, traversal))
-            return vec4(1., 0., 0., 1.); // devrait jamais arriver
-    } else if (reflectance <= FULL_REFRACTION_TRESHOLD || pending_count == RAY_STACK_SIZE) {
+            return vec3(1., 1., 0.);
+    } else if (pending_count == RAY_STACK_SIZE) {
         // réfraction pure (approximation) ; pile pleine => on ne peut plus brancher, on garde la réfraction
         if (!initRayTraversal(traversal.p_out, refracted_dir, traversal))
-            return vec4(1., 1., 0., 1.);
+            return vec3(1., 1., 0.);
         inside_fluid = !inside_fluid;
     } else { // reflection / refraction mix
         // Le rayon réfléchi reste dans le milieu actuel : on le met en attente avec son poids
@@ -327,16 +322,15 @@ vec4 reftactOrReflectRay(inout VoxelTraversalData traversal, inout vec3 transmit
         );
         // et on continue sur le réfracté
         transmittance *= 1. - reflectance;
-        if (!initRayTraversal(traversal.p_out, refracted_dir, traversal))
-            return vec4(1., 1., 0., 1.);
         inside_fluid = !inside_fluid;
+        if (!initRayTraversal(traversal.p_out, refracted_dir, traversal))
+            return vec3(1., 1., 0.);
     }
-    
-    return vec4(0.);
+
+    return vec3(0.);
 }
 
-
-float TotalDensityRayTraversal(vec3 _ray_origin, vec3 _ray_direction) { // TODO: version adaptée à la surface de fluide
+float TotalDensityRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
     float total_density = 0.;
 
     VoxelTraversalData traversal;
@@ -358,15 +352,114 @@ float TotalDensityRayTraversal(vec3 _ray_origin, vec3 _ray_direction) { // TODO:
     return total_density;
 }
 
+float TotalDensitySurfaceRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
+    VoxelTraversalData traversal;
+    if (!initRayTraversal(_ray_origin, _ray_direction, traversal))
+        return 0.;
+
+    float total_density = 0.;
+    vec3 transmittance = vec3(1.);
+
+    PendingRay pending_rays[RAY_STACK_SIZE];
+    uint pending_count = 0u;
+
+    float view_ray_density_in = sampleDensity(traversal.p_in);
+    bool inside_fluid = view_ray_density_in >= FLUID_DENSITY_TRESHOLD;
+    
+    bool from_outside = any(lessThan(_ray_origin, grid_pos)) || any(greaterThan(_ray_origin, grid_max));
+    if (from_outside && inside_fluid) {
+        vec3 refracted_dir, reflected_dir;
+        float reflectance = refractOrReflect(traversal.dir, traversal.n_in, 0., view_ray_density_in, refracted_dir, reflected_dir);
+        if (reflectance >= 1.) { // total reflection hors du fluide
+            return 0.;
+        } else { // reflection / refraction mix
+            // Puisque la reflection est hors du fluide, on peut uniquement considérer la refraction, pondérée par la reflectance
+            transmittance *= 1. - reflectance;
+            initRayTraversal(traversal.p_in, refracted_dir, traversal);
+        }
+    }
+
+    const uint max_steps = 10 * (grid_size.x + grid_size.y + grid_size.z);
+    bool has_ray = true;
+    while (has_ray) {
+        bool hit_solid = false;
+        for (uint step_i = 0u; step_i < max_steps; step_i++) {
+            if (all(lessThan(transmittance, vec3(1.e-2))))
+                break;
+            if (!isFluidGridRelative(traversal.current_cell_pos)) {
+                hit_solid = true;
+                break;
+            }
+
+            float view_ray_density_out = sampleDensity(traversal.p_out);
+            bool fluid_surface_hit = (view_ray_density_out >= FLUID_DENSITY_TRESHOLD) != inside_fluid;
+
+            if (fluid_surface_hit) {
+                findSurfaceT(traversal, inside_fluid);
+                view_ray_density_out = FLUID_DENSITY_TRESHOLD;
+            }
+    
+            if (inside_fluid) {
+                float step_len = traversal.t_out - traversal.t_in;
+                total_density += step_len;
+            }
+            view_ray_density_out = view_ray_density_in;
+
+            if (fluid_surface_hit) { // Si on change de medium, on commence la prochaine step après refract or reflect
+                vec3 surface_normal = computeDensityGradient(traversal.p_out);
+                vec3 color = reftactOrReflectRay(surface_normal, traversal, transmittance, inside_fluid, pending_rays, pending_count, view_ray_density_in, 0.);
+                if (color == vec3(0.)) {
+                    continue; // traiter la première cellule du nouveau rayon (sinon stepRayTraversal la saute)
+                } else {
+                    return 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b; // Il y a eu une erreur, on la return pour debug
+                }
+            }
+
+            if (!stepRayTraversal(traversal)) {
+                if (!inside_fluid)
+                    break;
+
+                vec3 refracted_dir, reflected_dir;
+                float reflectance = refractOrReflect(traversal.dir, traversal.n_in, view_ray_density_out, 0., refracted_dir, reflected_dir);
+                if (reflectance < 1.) {
+                    // total_density += transmittance * (1. - reflectance) * 0.; // add what's from the refracted environment
+                    transmittance *= reflectance;
+                }
+                
+                if (!initRayTraversal(traversal.p_in, reflected_dir, traversal))
+                    break;
+            }
+        }
+
+        // Fin du rayon courant : ce qui reste s'échappe vers l'environnement
+        // 
+
+        // Rayon suivant : on dépile un rayon réfléchi
+        has_ray = false;
+        while (pending_count > 0u && !has_ray) {
+            PendingRay r = pending_rays[--pending_count];
+            if (initRayTraversal(r.origin, r.dir, traversal)) {
+                transmittance = r.transmittance;
+                inside_fluid = r.inside_fluid;
+                view_ray_density_in = r.view_density_in;
+                has_ray = true;
+            }
+        }
+    }
+
+    return total_density;
+}
+
 #ifdef IS_CACHE_PASS
 
 void main() {
-    ivec3 voxel = ivec3(gl_GlobalInvocationID.xyz);
-    vec3 voxel_world_pos = grid_pos + vec3(voxel) * grid_cell_dims;
+    ivec3 voxel_corner = ivec3(gl_GlobalInvocationID.xyz);
+    vec3 voxel_corner_world_pos = grid_pos + vec3(voxel_corner) * grid_cell_dims;
 
-    if (do_cache_densities_to_sun == 1u && !any(greaterThanEqual(voxel, imageSize(densities_to_sun)))) {
-        float density_to_sun = TotalDensityRayTraversal(voxel_world_pos,  normalize(sun_pos-voxel_world_pos));
-        imageStore(densities_to_sun, voxel, vec4(density_to_sun));
+    if (do_cache_densities_to_sun == 1u && !any(greaterThanEqual(voxel_corner, imageSize(densities_to_sun)))) {
+        float density_to_sun = display_type > 3u ? TotalDensitySurfaceRayTraversal(voxel_corner_world_pos,  normalize(sun_pos - voxel_corner_world_pos))
+                                                 : TotalDensityRayTraversal(voxel_corner_world_pos,  normalize(sun_pos - voxel_corner_world_pos));
+        imageStore(densities_to_sun, voxel_corner, vec4(density_to_sun));
     }
 }
 
@@ -413,18 +506,55 @@ void integrateDensity(inout VoxelTraversalData traversal, inout vec3 total_light
 
     total_light += scattering_coefs * transmittance * step_density * avg_sun_light;
     transmittance *= exp(-scattering_coefs * step_density);
-
-    view_ray_density_in = view_ray_density_out;
-    sun_density_in = sun_density_out;
 }
 float getTotalDensityToSun(vec3 p) {
     return do_cache_densities_to_sun == 1u ? sampleSunTotalDensity(p)
-                                           : TotalDensityRayTraversal(p, normalize(sun_pos - p));
+                       : display_type > 3u ? TotalDensitySurfaceRayTraversal(p,  normalize(sun_pos-p))
+                                           : TotalDensityRayTraversal(p,  normalize(sun_pos-p));
 }
-vec4 volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
+vec3 volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
     VoxelTraversalData traversal;
     if (!initRayTraversal(_ray_origin, _ray_direction, traversal))
-        return vec4(sampleEnvironment(_ray_direction), 1.);
+        return sampleEnvironment(_ray_direction);
+
+    vec3 total_light = vec3(0.);
+    vec3 transmittance = vec3(1.);
+
+    float view_ray_density_in = sampleDensity(traversal.p_in);
+    float sun_density_in = getTotalDensityToSun(traversal.p_in);
+
+    bool hit_solid = false;
+    const uint max_steps = 10 * (grid_size.x + grid_size.y + grid_size.z);
+    for (uint step_i = 0u; step_i < max_steps; step_i++) {
+        if (all(lessThan(transmittance, vec3(1.e-2)))) {
+            break;
+        } else if (!isFluidGridRelative(traversal.current_cell_pos)) {
+            hit_solid = true;
+            break;
+        }
+
+        float view_ray_density_out = sampleDensity(traversal.p_out);
+        float sun_density_out = getTotalDensityToSun(traversal.p_out);
+        
+        integrateDensity(traversal, total_light, transmittance, view_ray_density_in, view_ray_density_out, sun_density_in, sun_density_out);
+        
+        view_ray_density_in = view_ray_density_out;
+        sun_density_in = sun_density_out;
+
+        if (!stepRayTraversal(traversal)) {
+            break;
+        }
+    }
+
+    // Fin du rayon courant : ce qui reste s'échappe vers l'environnement
+    total_light += transmittance * (hit_solid ? NON_FLUID_COLOR : sampleEnvironment(traversal.dir));
+
+    return total_light;
+}
+vec3 volumetricSurfaceRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
+    VoxelTraversalData traversal;
+    if (!initRayTraversal(_ray_origin, _ray_direction, traversal))
+        return sampleEnvironment(_ray_direction);
 
     vec3 total_light = vec3(0.);
     vec3 transmittance = vec3(1.);
@@ -433,6 +563,7 @@ vec4 volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
     uint pending_count = 0u;
 
     float view_ray_density_in = sampleDensity(traversal.p_in);
+    float sun_density_in = getTotalDensityToSun(traversal.p_in);
     bool inside_fluid = view_ray_density_in >= FLUID_DENSITY_TRESHOLD;
 
     bool from_outside = any(lessThan(_ray_origin, grid_pos)) || any(greaterThan(_ray_origin, grid_max));
@@ -441,31 +572,29 @@ vec4 volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
         float reflectance = refractOrReflect(traversal.dir, traversal.n_in, 0., view_ray_density_in, refracted_dir, reflected_dir);
         if (reflectance >= 1.) { // total reflection hors du fluide
             // Puisque la reflection est hors du fluide, on peut direct return sa couleur
-            return vec4(sampleEnvironment(reflected_dir), 1.);
+            return sampleEnvironment(reflected_dir);
         } else { // reflection / refraction mix
             // Puisque la reflection est hors du fluide, on peut la considérer comme de la lumière accumulée
             total_light += reflectance * sampleEnvironment(reflected_dir);
             transmittance *= 1. - reflectance;
             if (!initRayTraversal(traversal.p_in, refracted_dir, traversal))
-                return vec4(1., 0., 0., 1.); // devrait jamais arriver
+                return vec3(1., 0., 0.); // devrait jamais arriver
         }
     }
-
-    float sun_density_in = getTotalDensityToSun(traversal.p_in);
-    const uint max_steps = 10 * (grid_size.x + grid_size.y + grid_size.z);
-
+    
     bool has_ray = true;
+    const uint max_steps = 10 * (grid_size.x + grid_size.y + grid_size.z);
     while (has_ray) {
         bool hit_solid = false;
         for (uint step_i = 0u; step_i < max_steps; step_i++) {
-            if (all(lessThan(transmittance, vec3(1.e-2))))
+            if (all(lessThan(transmittance, vec3(1.e-2)))) {
                 break;
-            if (!isFluidGridRelative(traversal.current_cell_pos)) {
+            } else if (!isFluidGridRelative(traversal.current_cell_pos)) {
                 hit_solid = true;
                 break;
             }
-            float view_ray_density_out = sampleDensity(traversal.p_out);
 
+            float view_ray_density_out = sampleDensity(traversal.p_out);
             bool fluid_surface_hit = (view_ray_density_out >= FLUID_DENSITY_TRESHOLD) != inside_fluid;
             
             // Si on traverse le fluide pendant la cellule, on trouve le t. L'étape actuelle est réduite à t_in -> t_hit. La prochaine commencera de t_hit
@@ -473,36 +602,39 @@ vec4 volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
                 findSurfaceT(traversal, inside_fluid);
                 view_ray_density_out = FLUID_DENSITY_TRESHOLD;
             }
-            float sun_density_out = getTotalDensityToSun(traversal.p_out);
-
+            
             // On intègre de t_in à traversal[stack_size].t_out (=la fin de la cellule OU la limite du fluide)
-            integrateDensity(traversal, total_light, transmittance, view_ray_density_in, view_ray_density_out, sun_density_in, sun_density_out);
+            float sun_density_out = getTotalDensityToSun(traversal.p_out);
+            if (inside_fluid) {
+                integrateDensity(traversal, total_light, transmittance, view_ray_density_in, view_ray_density_out, sun_density_in, sun_density_out);
+            }
+            view_ray_density_in = view_ray_density_out;
+            sun_density_in = sun_density_out;
 
             if (fluid_surface_hit) { // Si on change de medium, on commence la prochaine step après refract or reflect
-                vec4 color = reftactOrReflectRay(traversal, transmittance, inside_fluid, pending_rays, pending_count, view_ray_density_in, sun_density_in);
-                if (color == vec4(0.)) {
+                vec3 surface_normal = computeDensityGradient(traversal.p_out);
+                vec3 color = reftactOrReflectRay(surface_normal, traversal, transmittance, inside_fluid, pending_rays, pending_count, view_ray_density_in, sun_density_in);
+                if (color == vec3(0.)) {
                     continue; // traiter la première cellule du nouveau rayon (sinon stepRayTraversal la saute)
                 } else {
-                    return color;
+                    return total_light + transmittance * color; // Il y a eu une erreur, on la return pour debug
                 }
             }
 
-            if (stepRayTraversal(traversal))
-                continue;
-
-            if (!inside_fluid)
-                break;
-
-            // Sortie de la grille depuis le fluide
-            vec3 refracted_dir, reflected_dir;
-            float reflectance = refractOrReflect(traversal.dir, traversal.n_in, view_ray_density_out, 0., refracted_dir, reflected_dir);
-            if (reflectance < 1.) { // la partie réfractée sort de la grille : lumière accumulée
-                total_light += transmittance * (1. - reflectance) * sampleEnvironment(refracted_dir);
-                transmittance *= reflectance;
+            if (!stepRayTraversal(traversal)) {
+                if (!inside_fluid)
+                    break;
+    
+                // Sortie de la grille depuis le fluide
+                vec3 refracted_dir, reflected_dir;
+                float reflectance = refractOrReflect(traversal.dir, traversal.n_in, view_ray_density_out, 0., refracted_dir, reflected_dir);
+                if (reflectance < 1.) { // la partie réfractée sort de la grille : lumière accumulée
+                    total_light += transmittance * (1. - reflectance) * sampleEnvironment(refracted_dir);
+                    transmittance *= reflectance;
+                }
+                if (!initRayTraversal(traversal.p_in, reflected_dir, traversal))
+                    break;
             }
-            // p_in et pas p_out : stepRayTraversal a déjà avancé p_out au-delà de la grille
-            if (!initRayTraversal(traversal.p_in, reflected_dir, traversal))
-                break;
         }
 
         // Fin du rayon courant : ce qui reste s'échappe vers l'environnement
@@ -524,23 +656,11 @@ vec4 volumetricRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
         }
     }
 
-    return vec4(total_light, 1.);
+    return total_light;
 }
 
-vec4 renderTexture(vec2 uv) {
-    vec4 out_color;
-    switch (display_type) {
-        case 0: // AIP
-        case 1: // MIP
-        case 2: // TotalDensity
-            out_color = vec4(0., 0., 0., 1.);
-            break;
-        case 3: // Volumetric
-            out_color = vec4(0., 0., 0., 0.);
-            break;
-        default: // undefined
-            return vec4(1., 0., 0., 1);
-    }
+vec3 renderTexture(vec2 uv) {
+    vec3 out_color = vec3(0.);
 
     for (uint sample_i = 0; sample_i < n_samples; sample_i++) {
         uint sample_seed = sample_i * 2u;
@@ -551,17 +671,25 @@ vec4 renderTexture(vec2 uv) {
         vec3 total_light = vec3(0.);
         switch (display_type) {
             case 0: // AIP
-                out_color += AIPRayTraversal(cam_pos, ray_direction);
+                out_color.rgb += AIPRayTraversal(cam_pos, ray_direction);
                 break;
             case 1: // MIP
-                out_color += MIPRayTraversal(cam_pos, ray_direction);
+                out_color.rgb += MIPRayTraversal(cam_pos, ray_direction);
                 break;
             case 2: // TotalDensity
-                out_color += TotalDensityRayTraversal(cam_pos, ray_direction);
+                out_color.rgb += TotalDensityRayTraversal(cam_pos, ray_direction);
                 break;
             case 3: // Volumetric
-                out_color += volumetricRayTraversal(cam_pos, ray_direction);
+                out_color.rgb += volumetricRayTraversal(cam_pos, ray_direction);
                 break;
+            case 4: // TotalDensitySurface
+                out_color.rgb += TotalDensitySurfaceRayTraversal(cam_pos, ray_direction);
+                break;
+            case 5: // VolumetricSurface
+                out_color.rgb += volumetricSurfaceRayTraversal(cam_pos, ray_direction);
+                break;
+            default:
+                return vec3(1., 0., 0.);
         }
     }
     return out_color * inv_n_samples;
@@ -570,8 +698,8 @@ vec4 renderTexture(vec2 uv) {
 void main() {
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
     if (gl_GlobalInvocationID.z == 0 && !any(greaterThanEqual(texel, imageSize(output_texture)))) {
-        vec4 color = renderTexture(vec2(texel) * inv_screen);
-        imageStore(output_texture, texel, color);
+        vec3 color = renderTexture(vec2(texel) * inv_screen);
+        imageStore(output_texture, texel, vec4(color, 1.));
     }
 }
 
