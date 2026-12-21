@@ -3,6 +3,7 @@
 #include "Camera.hpp"
 #include <FluidGrid.hpp>
 #include <EulerianFluidGrid.hpp>
+#include <ParticleFluidGrid.hpp>
 
 #include <cstdint>
 #include <memory>
@@ -65,7 +66,7 @@ private:
     QVector3D m_sun_pos{0., 1.2, 0.};
 
     Camera m_camera;
-    FluidGrid * m_grid = new EulerianFluidGrid(glm::uvec3(32, 32, 32));
+    FluidGrid * m_grid = new ParticleFluidGrid(glm::uvec3(32, 32, 32));
     QOpenGLTexture* m_output_texture;
     QOpenGLTexture* m_grid_densities_texture;
     QOpenGLTexture* m_grid_fluids_texture;

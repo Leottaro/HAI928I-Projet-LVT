@@ -74,11 +74,11 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(glm)
 target_link_libraries(${PROJECT_NAME} PRIVATE glm::glm)
 
-# FetchContent_Declare(
-#     Eigen
-#     GIT_REPOSITORY https://gitlab.com/libeigen/eigen.git
-#     GIT_TAG 5.0.1
-#     EXCLUDE_FROM_ALL
-# )
-# FetchContent_MakeAvailable(Eigen)
-# target_link_libraries(${PROJECT_NAME} PRIVATE Eigen3::Eigen)
+FetchContent_Declare(
+    Eigen
+    GIT_REPOSITORY https://gitlab.com/libeigen/eigen.git
+    GIT_TAG 5.0.1
+    EXCLUDE_FROM_ALL
+)
+FetchContent_MakeAvailable(Eigen)
+target_link_libraries(${PROJECT_NAME} PRIVATE Eigen3::Eigen)

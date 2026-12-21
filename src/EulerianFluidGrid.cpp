@@ -3,23 +3,28 @@
 
 
 const float SHARPNESS = 1.03f;
-const float GRAVITY = -9.81f;
-
 
 
 
 EulerianFluidGrid::EulerianFluidGrid(const glm::uvec3 & p_size):
     FluidGrid(p_size)
 {
-
+    m_variable_density = true;
 }
 
 
 void EulerianFluidGrid::afterPreset() {
     FluidGrid::afterPreset();
+
+    // Compute target water
     m_target_water = 0.f;
     m_density.forEachCell([&](float & density){
         m_target_water += density;
+    });
+
+    // There are no air cells in the Eulerian version
+    m_state.forEachCell([&](const glm::uvec3 & cell, uint8_t & state){
+        state = (state == 0u) ? 0u : 1u;
     });
 }
 
@@ -76,18 +81,8 @@ void EulerianFluidGrid::advection(const float p_delta_time){
     replaceGrid(m_velocity_x, new_velocity_x);
     replaceGrid(m_velocity_y, new_velocity_y);
     replaceGrid(m_velocity_z, new_velocity_z);
-}
 
-
-
-void EulerianFluidGrid::integrateVelocity(const float p_delta_time) {
-    m_velocity_y.forEachCell(
-        [p_delta_time](float & vel_y){
-            float acceleration = 0.f;  // in m.s-2
-            acceleration += GRAVITY;
-            vel_y += acceleration * p_delta_time;
-        }
-    );
+    fillSolidCells();
 }
 
 

@@ -77,6 +77,10 @@ public:
         return m_data[p_index];
     }
 
+    inline void setCell(const size_t p_index, const CellData & p_value) {
+        m_data[p_index] = p_value;
+    }
+    
     inline void setCell(const glm::uvec3 & p_cell, const CellData & p_value) {
         m_data[cellPosToIndex(p_cell)] = p_value;
     }

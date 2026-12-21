@@ -13,7 +13,6 @@ protected:
     GridBase<float> advect(const GridBase<float> & p_field, const float p_delta_time, const glm::vec3 & p_offset, const bool clamp) const;
 
     virtual void advection(const float p_delta_time);
-    virtual void integrateVelocity(const float p_delta_time);
     virtual void endStep();
 
 public:

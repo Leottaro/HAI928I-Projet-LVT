@@ -46,18 +46,23 @@ float sample(const GridBase<float> & p_field, const glm::vec3 & p_position, cons
 }
 
 
+// Distribute p_value between the 8 grid cells neighbors or p_position.
+// p_position must be in grid coordinates.
 void distribute(GridBase<float> & p_field, const glm::vec3 & p_position, const float p_value) {
     glm::ivec3 cell_index = glm::floor(p_position);
     glm::vec3 t = p_position - glm::vec3(cell_index);
 
-    p_field.getCellRef(glm::clamp(cell_index, glm::ivec3(0, 0, 0), glm::ivec3(p_field.getSize()) - 1)) += t.x * t.y * t.z * p_value;
-    p_field.getCellRef(glm::clamp(cell_index + glm::ivec3(1, 0, 0), glm::ivec3(0, 0, 0), glm::ivec3(p_field.getSize()) - 1)) += (1.f - t.x) * t.y * t.z * p_value;
-    p_field.getCellRef(glm::clamp(cell_index + glm::ivec3(0, 1, 0), glm::ivec3(0, 0, 0), glm::ivec3(p_field.getSize()) - 1)) += t.x * (1.f - t.y) * t.z * p_value;
-    p_field.getCellRef(glm::clamp(cell_index + glm::ivec3(1, 1, 0), glm::ivec3(0, 0, 0), glm::ivec3(p_field.getSize()) - 1)) += (1.f - t.x) * (1.f - t.y) * t.z * p_value;
-    p_field.getCellRef(glm::clamp(cell_index + glm::ivec3(0, 0, 1), glm::ivec3(0, 0, 0), glm::ivec3(p_field.getSize()) - 1)) += t.x * t.y * (1.f - t.z) * p_value;
-    p_field.getCellRef(glm::clamp(cell_index + glm::ivec3(1, 0, 1), glm::ivec3(0, 0, 0), glm::ivec3(p_field.getSize()) - 1)) += (1.f - t.x) * t.y * (1.f - t.z) * p_value;
-    p_field.getCellRef(glm::clamp(cell_index + glm::ivec3(0, 1, 1), glm::ivec3(0, 0, 0), glm::ivec3(p_field.getSize()) - 1)) += t.x * (1.f - t.y) * (1.f - t.z) * p_value;
-    p_field.getCellRef(glm::clamp(cell_index + glm::ivec3(1, 1, 1), glm::ivec3(0, 0, 0), glm::ivec3(p_field.getSize()) - 1)) += (1.f - t.x) * (1.f - t.y) * (1.f - t.z) * p_value;
+    glm::ivec3 cell_min = glm::ivec3(0, 0, 0);
+    glm::ivec3 cell_max = glm::ivec3(p_field.getSize()) - 1;
+
+    p_field.getCellRef(glm::clamp(cell_index, cell_min, cell_max)) += (1.f - t.x) * (1.f - t.y) * (1.f - t.z) * p_value;
+    p_field.getCellRef(glm::clamp(cell_index + glm::ivec3(1, 0, 0), cell_min, cell_max)) += t.x * (1.f - t.y) * (1.f - t.z) * p_value;
+    p_field.getCellRef(glm::clamp(cell_index + glm::ivec3(0, 1, 0), cell_min, cell_max)) += (1.f - t.x) * t.y * (1.f - t.z) * p_value;
+    p_field.getCellRef(glm::clamp(cell_index + glm::ivec3(1, 1, 0), cell_min, cell_max)) += t.x * t.y * (1.f - t.z) * p_value;
+    p_field.getCellRef(glm::clamp(cell_index + glm::ivec3(0, 0, 1), cell_min, cell_max)) += (1.f - t.x) * (1.f - t.y) * t.z * p_value;
+    p_field.getCellRef(glm::clamp(cell_index + glm::ivec3(1, 0, 1), cell_min, cell_max)) += t.x * (1.f - t.y) * t.z * p_value;
+    p_field.getCellRef(glm::clamp(cell_index + glm::ivec3(0, 1, 1), cell_min, cell_max)) += (1.f - t.x) * t.y * t.z * p_value;
+    p_field.getCellRef(glm::clamp(cell_index + glm::ivec3(1, 1, 1), cell_min, cell_max)) += t.x * t.y * t.z * p_value;
 }
 
 

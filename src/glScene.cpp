@@ -1,5 +1,6 @@
 #include "glScene.hpp"
 #include "EulerianFluidGrid.hpp"
+#include "ParticleFluidGrid.hpp"
 #include "glm/ext/vector_uint3.hpp"
 
 #include <FluidGrid.hpp>
