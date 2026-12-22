@@ -50,15 +50,15 @@ private:
     bool m_has_last_mouse_pos{false};
     QSet<int> m_pressed_keys;
 
-    std::unique_ptr<QOpenGLShaderProgram> m_compute_cache_program;
-    std::unique_ptr<QOpenGLShaderProgram> m_compute_program;
-    std::unique_ptr<QOpenGLShaderProgram> m_display_program;
+    std::unique_ptr<QOpenGLShaderProgram> m_compute_cache_program, m_compute_program, m_display_program;
+    size_t m_vertex_shader_hash, m_fragment_shader_hash, m_compute_shader_hash;
     QOpenGLVertexArrayObject m_vao;
 
     uint m_samples{1u};
     DisplayType m_display_type{DisplayType::Volumetric};
     bool m_linear_grid_texture_sample{true};
     bool m_do_cache_densities_to_sun{true};
+    uint m_densities_to_sun_factor{4};
     QVector3D m_scattering_coefs{10., 8., 3.};
     QVector3D m_sun_pos{0., 1.2, 0.};
 
@@ -83,6 +83,7 @@ public:
     DisplayType getDisplayType() { return m_display_type; }
     bool getLinearGridTextureSample() const { return m_linear_grid_texture_sample; }
     bool getDoCacheDensitiesToSun() const { return m_do_cache_densities_to_sun; }
+    uint getDensitiesToSunFactor() const { return m_densities_to_sun_factor; }
     const QVector3D& getSunPos() const { return m_sun_pos; }
     const QVector3D& getScatteringCoefs() const { return m_scattering_coefs; }
 
@@ -115,7 +116,7 @@ private:
     void setGridTextureFilter();
     void recreateGridTexture();
     void recreateOutputTexture(int w, int h);
-    void passUniforms(QOpenGLExtraFunctions *f, QOpenGLShaderProgram* program);
+    void passUniforms(QOpenGLExtraFunctions* f, QOpenGLShaderProgram* program);
 
 public slots:
     void updateObjects();
@@ -136,6 +137,7 @@ public slots:
         setDoCacheDensitiesToSun(!m_do_cache_densities_to_sun);
         return m_do_cache_densities_to_sun;
     }
+    void setDensitiesToSunFactor(uint _densities_to_sun_factor);
     void setScatteringCoefs(const QVector3D& _scattering_coefs);
     void setScatteringCoefsAxis(uint8_t axis, double v);
     void setSunPos(const QVector3D& _sun_pos);
@@ -174,6 +176,7 @@ signals:
     void samplesChanged(int _samples) const;
     void displayTypeChanged(DisplayType _type) const;
     void doCacheDensitiesToSunChanged(bool _enable) const;
+    void densitiesToSunFactorChanged(uint _densities_to_sun_factor) const;
     void linearGridTextureSampleChanged(bool _do_linear) const;
     void scatteringCoefsChanged(const QVector3D& _scattering_coefs) const;
     void sunPosChanged(const QVector3D& _sun_pos) const;

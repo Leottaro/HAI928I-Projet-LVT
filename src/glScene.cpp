@@ -160,8 +160,8 @@ void GLScene::recreateGridTexture() {
     if (m_densities_to_sun_texture->isCreated())
         m_densities_to_sun_texture->destroy();
     m_densities_to_sun_texture->create();
-    m_densities_to_sun_texture->setFormat(QOpenGLTexture::TextureFormat::R32F);
-    m_densities_to_sun_texture->setSize(m_grid.getSize().x + 1, m_grid.getSize().y + 1, m_grid.getSize().z + 1);
+    m_densities_to_sun_texture->setFormat(QOpenGLTexture::TextureFormat::R16F);
+    m_densities_to_sun_texture->setSize(m_grid.getSize().x * m_densities_to_sun_factor + 1, m_grid.getSize().y * m_densities_to_sun_factor + 1, m_grid.getSize().z * m_densities_to_sun_factor + 1);
     m_densities_to_sun_texture->setMipLevels(1);
     m_densities_to_sun_texture->allocateStorage();
 
@@ -199,13 +199,15 @@ void GLScene::passUniforms(QOpenGLExtraFunctions *f, QOpenGLShaderProgram *progr
     m_grid_densities_texture->bind(1);
     m_grid_fluids_texture->bind(2);
     f->glUniform3ui(program->uniformLocation("grid_size"), m_grid.getSize()[0], m_grid.getSize()[1], m_grid.getSize()[2]);
-    f->glUniform3f(program->uniformLocation("inv_grid_size"), 1.f / float(m_grid.getSize()[0]), 1.f / float(m_grid.getSize()[1]), 1.f / float(m_grid.getSize()[2]));
-    f->glUniform3f(program->uniformLocation("inv_grid_size_plus_one"), 1.f / float(1 + m_grid.getSize()[0]), 1.f / float(1 + m_grid.getSize()[1]), 1.f / float(1 + m_grid.getSize()[2]));
+    program->setUniformValue("inv_grid_size", glm_to_QVector(1.f / glm::vec3(m_grid.getSize())));
     program->setUniformValue("grid_pos", glm_to_QVector(m_grid.getWorldPos()));
     program->setUniformValue("grid_cell_dims", glm_to_QVector(m_grid.getWorldCellSize()));
     program->setUniformValue("inv_grid_cell_dims", glm_to_QVector(1.f / m_grid.getWorldCellSize()));
 
     f->glUniform1ui(program->uniformLocation("do_cache_densities_to_sun"), static_cast<uint>(m_do_cache_densities_to_sun));
+    f->glUniform1ui(program->uniformLocation("densities_to_sun_factor"), m_densities_to_sun_factor);
+    program->setUniformValue("inv_densities_to_sun_factor", 1.f / static_cast<float>(m_densities_to_sun_factor));
+    program->setUniformValue("inv_densities_to_sun_size", glm_to_QVector(1.f / static_cast<glm::vec3>(m_grid.getSize() * int(m_densities_to_sun_factor) + 1)));
 }
 
 void GLScene::paintGL() {
@@ -225,8 +227,8 @@ void GLScene::paintGL() {
 
         passUniforms(f, m_compute_cache_program.get());
 
-        f->glBindImageTexture(3, m_densities_to_sun_texture->textureId(), 0, GL_TRUE, 0, GL_WRITE_ONLY, GL_R32F);
-        f->glDispatchCompute((m_grid.getSize().x + 8) / 8, (m_grid.getSize().y + 8) / 8, (m_grid.getSize().z + 8) / 8);
+        f->glBindImageTexture(3, m_densities_to_sun_texture->textureId(), 0, GL_TRUE, 0, GL_WRITE_ONLY, GL_R16F);
+        f->glDispatchCompute((m_grid.getSize().x * m_densities_to_sun_factor +1 +7) / 8, (m_grid.getSize().y * m_densities_to_sun_factor +1 +7) / 8, (m_grid.getSize().z * m_densities_to_sun_factor +1 +7) / 8);
         f->glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
         m_compute_cache_program->release();
@@ -236,7 +238,7 @@ void GLScene::paintGL() {
 
     passUniforms(f, m_compute_program.get());
 
-    m_densities_to_sun_texture->bind(4);
+    m_densities_to_sun_texture->bind(3);
     f->glDispatchCompute((m_output_texture->width() + 15) / 16, (m_output_texture->height() + 15) / 16, 1);
     f->glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
@@ -274,38 +276,65 @@ void GLScene::cleanupGL() {
 }
 
 void GLScene::recompileShaders() {
-    m_display_program.reset(new QOpenGLShaderProgram());
-    m_compute_program.reset(new QOpenGLShaderProgram());
-    m_compute_cache_program.reset(new QOpenGLShaderProgram());
+    std::hash<std::string> shader_hasher;
 
-    if (!m_display_program->addShaderFromSourceFile(QOpenGLShader::Vertex, VERTEX_SHADER_FILE) || !m_display_program->addShaderFromSourceFile(QOpenGLShader::Fragment, FRAGMENT_SHADER_FILE) ||
-        !m_display_program->link() || !m_display_program->bind()) {
-        std::cerr << "Error GLScene::recompileShaders : couldn't compile or link vertex or fragment shader : \n" << m_compute_program->log().toStdString() << std::endl;
+    QFile vertex_shader_file(VERTEX_SHADER_FILE);
+    QFile fragment_shader_file(FRAGMENT_SHADER_FILE);
+    if (!vertex_shader_file.open(QIODevice::ReadOnly) || !fragment_shader_file.open(QIODevice::ReadOnly)) {
+        std::cerr << "Error GLScene::recompileShaders : couldn't open " << VERTEX_SHADER_FILE << std::endl;
+    } else {
+        std::string vertex_shader_source = vertex_shader_file.readAll().toStdString();
+        std::string fragment_shader_source = fragment_shader_file.readAll().toStdString();
+        size_t vertex_hash = shader_hasher(vertex_shader_source);
+        size_t fragment_hash = shader_hasher(fragment_shader_source);
+
+        if (m_vertex_shader_hash != vertex_hash || m_fragment_shader_hash != fragment_hash) {
+            m_vertex_shader_hash = vertex_hash;
+            m_fragment_shader_hash = fragment_hash;
+            std::cout << "Compiling m_display_program..." << std::endl;
+            m_display_program.reset(new QOpenGLShaderProgram());
+            if (!m_display_program->addShaderFromSourceCode(QOpenGLShader::Vertex, vertex_shader_source.data()) ||
+                !m_display_program->addShaderFromSourceCode(QOpenGLShader::Fragment, fragment_shader_source.data()) || !m_display_program->link() || !m_display_program->bind()) {
+                std::cerr << "Error GLScene::recompileShaders : couldn't compile or link vertex or fragment shader : \n" << m_compute_program->log().toStdString() << std::endl;
+            } else {
+                m_display_program->release();
+            }
+        }
     }
-    m_display_program->release();
 
     QFile compute_shader_file(COMPUTE_SHADER_FILE);
     if (!compute_shader_file.open(QIODevice::ReadOnly)) {
         std::cerr << "Error GLScene::recompileShaders : couldn't open " << COMPUTE_SHADER_FILE << std::endl;
     } else {
-        QByteArray compute_shader_source = compute_shader_file.readAll();
+        std::string compute_shader_source = compute_shader_file.readAll().toStdString();
+        size_t compute_hash = shader_hasher(compute_shader_source);
 
-        if (!m_compute_program->addShaderFromSourceCode(QOpenGLShader::Compute, compute_shader_source.constData()) || !m_compute_program->link() || !m_compute_program->bind()) {
-            std::cerr << "Error GLScene::recompileShaders : could'nt compile or link compute shader : \n" << m_compute_program->log().toStdString() << std::endl;
-        }
-        m_compute_program->release();
+        if (m_compute_shader_hash != compute_hash) {
+            m_compute_shader_hash = compute_hash;
+            std::cout << "Compiling m_compute_program..." << std::endl;
+            m_compute_program.reset(new QOpenGLShaderProgram());
+            if (!m_compute_program->addShaderFromSourceCode(QOpenGLShader::Compute, compute_shader_source.data()) || !m_compute_program->link() || !m_compute_program->bind()) {
+                std::cerr << "Error GLScene::recompileShaders : couldn't compile or link compute shader : \n" << m_compute_program->log().toStdString() << std::endl;
+            } else {
+                m_compute_program->release();
+            }
 
-        const int version_end = compute_shader_source.indexOf('\n', compute_shader_source.indexOf("#version"));
-        if (version_end >= 0) {
-            compute_shader_source.insert(version_end + 1, "#define IS_CACHE_PASS\n");
-        } else {
-            compute_shader_source.prepend("#define IS_CACHE_PASS\n");
-        }
+            std::cout << "Modifying compute shader file..." << std::endl;
+            const int version_end = compute_shader_source.find('\n', compute_shader_source.find("#version"));
+            if (version_end >= 0) {
+                compute_shader_source.insert(version_end + 1, "#define IS_CACHE_PASS\n");
+            } else {
+                compute_shader_source = "#define IS_CACHE_PASS\n" + compute_shader_source;
+            }
 
-        if (!m_compute_cache_program->addShaderFromSourceCode(QOpenGLShader::Compute, compute_shader_source.constData()) || !m_compute_cache_program->link() || !m_compute_cache_program->bind()) {
-            std::cerr << "Error GLScene::recompileShaders : could'nt compile or link cache compute shader : \n" << m_compute_cache_program->log().toStdString() << std::endl;
+            std::cout << "Compiling m_compute_cache_program..." << std::endl;
+            m_compute_cache_program.reset(new QOpenGLShaderProgram());
+            if (!m_compute_cache_program->addShaderFromSourceCode(QOpenGLShader::Compute, compute_shader_source.data()) || !m_compute_cache_program->link() || !m_compute_cache_program->bind()) {
+                std::cerr << "Error GLScene::recompileShaders : could'nt compile or link cache compute shader : \n" << m_compute_cache_program->log().toStdString() << std::endl;
+            } else {
+                m_compute_cache_program->release();
+            }
         }
-        m_compute_cache_program->release();
     }
 }
 
@@ -393,14 +422,11 @@ void GLScene::setDoCacheDensitiesToSun(bool _enabled) {
     emit doCacheDensitiesToSunChanged(m_do_cache_densities_to_sun);
     update();
 }
-void GLScene::setSunPos(const QVector3D &_sun_pos) {
-    m_sun_pos = _sun_pos;
-    emit sunPosChanged(_sun_pos);
-    update();
-}
-void GLScene::setSunPosAxis(uint8_t axis, double v) {
-    m_sun_pos[axis] = v;
-    emit camPosChanged(m_sun_pos);
+void GLScene::setDensitiesToSunFactor(uint _densities_to_sun_factor) {
+    m_densities_to_sun_factor = _densities_to_sun_factor;
+    emit densitiesToSunFactorChanged(m_densities_to_sun_factor);
+    recreateGridTexture();
+    m_grid_updated = true;
     update();
 }
 void GLScene::setScatteringCoefs(const QVector3D &_scattering_coefs) {
@@ -411,6 +437,16 @@ void GLScene::setScatteringCoefs(const QVector3D &_scattering_coefs) {
 void GLScene::setScatteringCoefsAxis(uint8_t axis, double v) {
     m_scattering_coefs[axis] = v;
     emit camPosChanged(m_scattering_coefs);
+    update();
+}
+void GLScene::setSunPos(const QVector3D &_sun_pos) {
+    m_sun_pos = _sun_pos;
+    emit sunPosChanged(_sun_pos);
+    update();
+}
+void GLScene::setSunPosAxis(uint8_t axis, double v) {
+    m_sun_pos[axis] = v;
+    emit camPosChanged(m_sun_pos);
     update();
 }
 void GLScene::setCamType(Camera::ControlType _type) {
@@ -489,8 +525,8 @@ void GLScene::setGridsize(uint x, uint y, uint z) {
 
     // m_grid.setDensity(1.f);
     //m_grid.setDensity(0.3f);
-    m_grid.randomizeDensity();
-    // m_grid.topHalfPreset();
+    // m_grid.randomizeDensity();
+    m_grid.topHalfPreset();
     // m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = 0.f; });
     // m_grid.forEachCell([](size_t, const glm::uvec3 &_pos, float &_density) { _density = _pos.x == 0 || _pos.y == 0 || _pos.z == 0; });
     // m_grid.forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) { _density = static_cast<float>(_pos.y) / (y+1); });
@@ -521,6 +557,9 @@ void GLScene::setCustomDeltaTime(float _delta_time) {
 void GLScene::sendSignals() const {
     emit samplesChanged(m_samples);
     emit displayTypeChanged(m_display_type);
+    emit doCacheDensitiesToSunChanged(m_do_cache_densities_to_sun);
+    emit densitiesToSunFactorChanged(m_densities_to_sun_factor);
+    emit linearGridTextureSampleChanged(m_linear_grid_texture_sample);
     emit scatteringCoefsChanged(m_scattering_coefs);
     emit sunPosChanged(m_sun_pos);
 
@@ -537,5 +576,6 @@ void GLScene::sendSignals() const {
 
     emit gridSizeChanged(m_grid.getSize());
     emit updateLoopEnabledChanged(m_update_loop_enabled);
+    emit useCustomDeltaTimeChanged(m_use_custom_delta_time);
     emit customDeltaTimeChanged(m_custom_delta_time);
 }
