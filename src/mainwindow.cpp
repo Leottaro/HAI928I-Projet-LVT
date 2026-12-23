@@ -141,7 +141,7 @@ std::tuple<QWidget*, std::array<QSpinBox*, N>> MainWindow::buildSpinBoxRow(const
 void MainWindow::buildRenderMenu() {
     QMenu* render_menu = menuBar()->addMenu(tr("Rendering"));
 
-    buildSpinBoxRow<1>("Samples per pixel", m_scene, &GLScene::samplesChanged, this, [this](uint, int v) { m_scene->setSamples(v); }, nullptr, render_menu, 1, 16);
+    buildSpinBoxRow<1>("Temporal filter size", m_scene, &GLScene::temporalFilterSizeChanged, this, [this](uint, int v) { m_scene->setTemporalFilterSize(v); }, nullptr, render_menu, 1);
 
     render_menu->addSection(tr("Type"));
 
@@ -299,7 +299,7 @@ void MainWindow::buildStatusBar() {
 
         if (m_update_log.is_open()) {
             m_update_log << getUpTimeSec() << "," << ms_time << "," //
-                         << m_scene->size().width() << "," << m_scene->size().height() << "," << m_scene->getSamples() << "," << displayTypeToString(m_scene->getDisplayType()) << ","
+                         << m_scene->size().width() << "," << m_scene->size().height() << "," << displayTypeToString(m_scene->getDisplayType()) << ","
                          << m_scene->getGrid().getSize().x << "," << m_scene->getGrid().getSize().y << "," << m_scene->getGrid().getSize().z << std::endl;
         }
     });
@@ -318,7 +318,7 @@ void MainWindow::buildStatusBar() {
 
         if (m_frame_log.is_open()) {
             m_frame_log << getUpTimeSec() << "," << ms_time << "," //
-                        << m_scene->size().width() << "," << m_scene->size().height() << "," << m_scene->getSamples() << "," << displayTypeToString(m_scene->getDisplayType()) << ","
+                        << m_scene->size().width() << "," << m_scene->size().height() << "," << displayTypeToString(m_scene->getDisplayType()) << ","
                         << m_scene->getGrid().getSize().x << "," << m_scene->getGrid().getSize().y << "," << m_scene->getGrid().getSize().z << std::endl;
         }
     });

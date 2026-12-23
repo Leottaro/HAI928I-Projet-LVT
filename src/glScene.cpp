@@ -4,6 +4,7 @@
 
 #include <iostream>
 #include <memory>
+#include <qopenglext.h>
 #include <vector>
 
 #include <QElapsedTimer>
@@ -34,7 +35,11 @@ GLScene::GLScene(QWidget *parent) : QOpenGLWidget(parent) {
         const qint64 now = m_frame_clock.nsecsElapsed();
         const qint64 elapsed = now - m_last_frame_swap_ns;
         m_last_frame_swap_ns = now;
-        emit frameSwappedNs(elapsed);
+        emit frameSwappedNs(elapsed - m_last_frame_object_swap_ns);
+
+        m_grid_updated = false;
+        m_frame_count++;
+
         update();
     });
 
@@ -79,7 +84,8 @@ void GLScene::updateObjects() {
         updateGrid(m_use_custom_delta_time ? m_custom_delta_time : real_delta_time);
     }
 
-    emit objectUpdatedNs(update_timer.nsecsElapsed());
+    m_last_frame_object_swap_ns = update_timer.nsecsElapsed();
+    emit objectUpdatedNs(m_last_frame_object_swap_ns);
 }
 
 void GLScene::updateGrid(float _delta_time) {
@@ -100,7 +106,7 @@ void GLScene::initializeGL() {
 
     recompileShaders();
 
-    m_output_texture = new QOpenGLTexture(QOpenGLTexture::Target2D);
+    m_output_texture = new QOpenGLTexture(QOpenGLTexture::Target2DArray);
     m_grid_densities_texture = new QOpenGLTexture(QOpenGLTexture::Target3D);
     m_grid_fluids_texture = new QOpenGLTexture(QOpenGLTexture::Target3D);
     m_densities_to_sun_texture = new QOpenGLTexture(QOpenGLTexture::Target3D);
@@ -176,6 +182,7 @@ void GLScene::recreateOutputTexture(int w, int h) {
     m_output_texture->create();
     m_output_texture->setFormat(QOpenGLTexture::TextureFormat::RGBA8_UNorm);
     m_output_texture->setSize(w, h);
+    m_output_texture->setLayers(m_temporal_filter_size);
     m_output_texture->setMipLevels(1);
     m_output_texture->allocateStorage();
 
@@ -184,9 +191,9 @@ void GLScene::recreateOutputTexture(int w, int h) {
 }
 
 void GLScene::passUniforms(QOpenGLExtraFunctions *f, QOpenGLShaderProgram *program) {
-    f->glBindImageTexture(0, m_output_texture->textureId(), 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA8);
-    f->glUniform1ui(program->uniformLocation("n_samples"), m_samples);
-    program->setUniformValue("inv_n_samples", float(1.f / m_samples));
+    f->glBindImageTexture(0, m_output_texture->textureId(), 0, GL_FALSE, m_frame_count % m_temporal_filter_size, GL_WRITE_ONLY, GL_RGBA8);
+    f->glUniform1ui(program->uniformLocation("temporal_filter_size"), m_temporal_filter_size);
+    f->glUniform1ui(program->uniformLocation("frame_count"), m_frame_count);
     f->glUniform1ui(program->uniformLocation("display_type"), static_cast<uint>(m_display_type));
     program->setUniformValue("scattering_coefs", m_scattering_coefs);
     program->setUniformValue("sun_pos", m_sun_pos);
@@ -248,12 +255,13 @@ void GLScene::paintGL() {
     m_display_program->bind();
     QOpenGLVertexArrayObject::Binder vao(&m_vao);
     m_output_texture->bind(0);
+    f->glUniform1ui(m_display_program->uniformLocation("temporal_filter_size"), m_temporal_filter_size);
+    f->glUniform1ui(m_display_program->uniformLocation("frame_count"), m_frame_count);
+    f->glUniform1ui(m_display_program->uniformLocation("texture_i"), m_frame_count % m_temporal_filter_size);
     f->glDrawArrays(GL_TRIANGLES, 0, 3);
     m_display_program->release();
 
     f->glFinish();
-
-    m_grid_updated = false;
 }
 
 void GLScene::resizeGL(int w, int h) {
@@ -401,9 +409,12 @@ void GLScene::leaveEvent(QEvent *) {
     m_has_last_mouse_pos = false;
 }
 
-void GLScene::setSamples(int v) {
-    m_samples = v;
-    emit samplesChanged(m_samples);
+void GLScene::setTemporalFilterSize(int _size) {
+    m_temporal_filter_size = _size;
+    makeCurrent();
+    recreateOutputTexture(size().width(), size().height());
+    doneCurrent();
+    emit temporalFilterSizeChanged(m_temporal_filter_size);
     update();
 }
 void GLScene::setDisplayType(DisplayType _type) {
@@ -555,7 +566,7 @@ void GLScene::setCustomDeltaTime(float _delta_time) {
 }
 
 void GLScene::sendSignals() const {
-    emit samplesChanged(m_samples);
+    emit temporalFilterSizeChanged(m_temporal_filter_size);
     emit displayTypeChanged(m_display_type);
     emit doCacheDensitiesToSunChanged(m_do_cache_densities_to_sun);
     emit densitiesToSunFactorChanged(m_densities_to_sun_factor);

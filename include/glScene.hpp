@@ -43,7 +43,7 @@ private:
     QTimer m_update_timer;
     QElapsedTimer m_update_clock;
 
-    qint64 m_last_frame_swap_ns;
+    qint64 m_last_frame_swap_ns, m_last_frame_object_swap_ns;
     QElapsedTimer m_frame_clock;
 
     QPointF m_last_mouse_pos;
@@ -54,7 +54,9 @@ private:
     size_t m_vertex_shader_hash, m_fragment_shader_hash, m_compute_shader_hash;
     QOpenGLVertexArrayObject m_vao;
 
-    uint m_samples{1u};
+    uint m_temporal_filter_size{4u}; // https://alain.xyz/blog/ray-tracing-filtering
+    uint m_frame_count{0u};
+
     DisplayType m_display_type{DisplayType::Volumetric};
     bool m_linear_grid_texture_sample{true};
     bool m_do_cache_densities_to_sun{true};
@@ -79,7 +81,7 @@ public:
     QSize minimumSizeHint() const override;
     QSize sizeHint() const override;
 
-    uint getSamples() { return m_samples; }
+    uint getTemporalFilterSize() { return m_temporal_filter_size; }
     DisplayType getDisplayType() { return m_display_type; }
     bool getLinearGridTextureSample() const { return m_linear_grid_texture_sample; }
     bool getDoCacheDensitiesToSun() const { return m_do_cache_densities_to_sun; }
@@ -125,7 +127,7 @@ public slots:
     void recompileShaders();
     void sendSignals() const;
 
-    void setSamples(int _samples);
+    void setTemporalFilterSize(int _size);
     void setDisplayType(DisplayType _type);
     void setLinearGridTextureSample(bool _enabled);
     bool toggleLinearGridTextureSample() {
@@ -173,7 +175,7 @@ signals:
     void objectUpdatedNs(uint64_t _update_time_ns) const;
     void frameSwappedNs(uint64_t _frame_time_ns) const;
 
-    void samplesChanged(int _samples) const;
+    void temporalFilterSizeChanged(int _size) const;
     void displayTypeChanged(DisplayType _type) const;
     void doCacheDensitiesToSunChanged(bool _enable) const;
     void densitiesToSunFactorChanged(uint _densities_to_sun_factor) const;

@@ -1,4 +1,5 @@
 #include "mainWindow.hpp"
+#include <qsurfaceformat.h>
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -16,6 +17,8 @@ int main(int argc, char *argv[]) {
     format.setStencilBufferSize(8);
     format.setVersion(4, 6);
     format.setProfile(QSurfaceFormat::CoreProfile);
+    format.setSwapBehavior(QSurfaceFormat::SwapBehavior::TripleBuffer);
+    format.setSwapInterval(0);
     QSurfaceFormat::setDefaultFormat(format);
 
     QApplication app(argc, argv);
