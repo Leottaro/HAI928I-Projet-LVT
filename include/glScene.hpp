@@ -22,9 +22,9 @@
 #include <QWheelEvent>
 #include <QWidget>
 
-enum class DisplayType : uint { AIP, MIP, TotalDensity, Volumetric, TotalDensitySurface, VolumetricSurface, __COUNT };
+enum class DisplayType : uint { AIP, MIP, TotalDensity, Volumetric, SurfaceNormal, TotalDensitySurface, VolumetricSurface, __COUNT };
 inline static constexpr uint NB_DISPLAY_TYPE{static_cast<uint>(DisplayType::__COUNT)};
-inline static constexpr std::array<const char*, NB_DISPLAY_TYPE> DISPLAY_TYPES_STR{"AIP", "MIP", "TotalDensity", "Volumetric", "TotalDensitySurface", "VolumetricSurface"};
+inline static constexpr std::array<const char*, NB_DISPLAY_TYPE> DISPLAY_TYPES_STR{"AIP", "MIP", "TotalDensity", "Volumetric", "SurfaceNormal", "TotalDensitySurface", "VolumetricSurface"};
 inline static constexpr const char* displayTypeToString(DisplayType _type) {
     return DISPLAY_TYPES_STR[static_cast<uint>(_type)];
 }

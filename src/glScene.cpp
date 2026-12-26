@@ -208,6 +208,7 @@ void GLScene::passUniforms(QOpenGLExtraFunctions *f, QOpenGLShaderProgram *progr
     f->glUniform3ui(program->uniformLocation("grid_size"), m_grid.getSize()[0], m_grid.getSize()[1], m_grid.getSize()[2]);
     program->setUniformValue("inv_grid_size", glm_to_QVector(1.f / glm::vec3(m_grid.getSize())));
     program->setUniformValue("grid_pos", glm_to_QVector(m_grid.getWorldPos()));
+    program->setUniformValue("grid_max", glm_to_QVector(m_grid.getWorldPos() + glm::vec3(m_grid.getSize()) * m_grid.getWorldCellSize()));
     program->setUniformValue("grid_cell_dims", glm_to_QVector(m_grid.getWorldCellSize()));
     program->setUniformValue("inv_grid_cell_dims", glm_to_QVector(1.f / m_grid.getWorldCellSize()));
 
@@ -218,13 +219,13 @@ void GLScene::passUniforms(QOpenGLExtraFunctions *f, QOpenGLShaderProgram *progr
 }
 
 void GLScene::paintGL() {
-    QElapsedTimer timer;
-    timer.start();
-
     QOpenGLExtraFunctions *f = QOpenGLContext::currentContext()->extraFunctions();
-
     f->glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
+    if (!m_display_program->isLinked() || !m_compute_cache_program->isLinked() || !m_compute_program->isLinked()) {
+        return;
+    }
+    
     if (m_grid_updated) {
         uploadGridTexture();
     }
@@ -260,8 +261,6 @@ void GLScene::paintGL() {
     f->glUniform1ui(m_display_program->uniformLocation("texture_i"), m_frame_count % m_temporal_filter_size);
     f->glDrawArrays(GL_TRIANGLES, 0, 3);
     m_display_program->release();
-
-    f->glFinish();
 }
 
 void GLScene::resizeGL(int w, int h) {
@@ -305,6 +304,7 @@ void GLScene::recompileShaders() {
                 !m_display_program->addShaderFromSourceCode(QOpenGLShader::Fragment, fragment_shader_source.data()) || !m_display_program->link() || !m_display_program->bind()) {
                 std::cerr << "Error GLScene::recompileShaders : couldn't compile or link vertex or fragment shader : \n" << m_compute_program->log().toStdString() << std::endl;
             } else {
+                std::cout << "m_display_program compiled !" << std::endl;
                 m_display_program->release();
             }
         }
@@ -324,6 +324,7 @@ void GLScene::recompileShaders() {
             if (!m_compute_program->addShaderFromSourceCode(QOpenGLShader::Compute, compute_shader_source.data()) || !m_compute_program->link() || !m_compute_program->bind()) {
                 std::cerr << "Error GLScene::recompileShaders : couldn't compile or link compute shader : \n" << m_compute_program->log().toStdString() << std::endl;
             } else {
+                std::cout << "m_compute_program compiled !" << std::endl;
                 m_compute_program->release();
             }
 
@@ -334,16 +335,20 @@ void GLScene::recompileShaders() {
             } else {
                 compute_shader_source = "#define IS_CACHE_PASS\n" + compute_shader_source;
             }
+            std::cout << "compute shader file modified !" << std::endl;
 
             std::cout << "Compiling m_compute_cache_program..." << std::endl;
             m_compute_cache_program.reset(new QOpenGLShaderProgram());
             if (!m_compute_cache_program->addShaderFromSourceCode(QOpenGLShader::Compute, compute_shader_source.data()) || !m_compute_cache_program->link() || !m_compute_cache_program->bind()) {
                 std::cerr << "Error GLScene::recompileShaders : could'nt compile or link cache compute shader : \n" << m_compute_cache_program->log().toStdString() << std::endl;
             } else {
+                std::cout << "m_compute_cache_program compiled !" << std::endl;
                 m_compute_cache_program->release();
             }
         }
     }
+
+    m_grid_updated = true;
 }
 
 void GLScene::keyPressEvent(QKeyEvent *_event) {
@@ -537,7 +542,9 @@ void GLScene::setGridsize(uint x, uint y, uint z) {
     // m_grid.setDensity(1.f);
     //m_grid.setDensity(0.3f);
     // m_grid.randomizeDensity();
-    m_grid.topHalfPreset();
+    // m_grid.topHalfPreset();
+    // m_grid.inverseUPreset();
+    m_grid.topHalfCylinderPreset();
     // m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = 0.f; });
     // m_grid.forEachCell([](size_t, const glm::uvec3 &_pos, float &_density) { _density = _pos.x == 0 || _pos.y == 0 || _pos.z == 0; });
     // m_grid.forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) { _density = static_cast<float>(_pos.y) / (y+1); });

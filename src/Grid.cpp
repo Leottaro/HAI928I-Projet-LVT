@@ -1,5 +1,6 @@
 #include "Grid.hpp"
 #include "glm/ext/vector_uint3.hpp"
+#include "glm/geometric.hpp"
 #include <iostream>
 #include <functional>
 
@@ -419,9 +420,50 @@ void EulerianFluidGrid::update(float p_delta_time) {
 }
 
 void EulerianFluidGrid::topHalfPreset() {
+    m_fluid.setEachCell([](const glm::uvec3 &){ return 1.; });
     m_density.setEachCell(
         [&](const glm::uvec3 & cell){
-            return cell.y >= m_size.y / 2 || cell.x >= m_size.x / 2 ? 1.f : 0.f;
+            return cell.y >= m_size.y / 2 ? 1.f : 0.f;
+        }
+    );
+    m_target_water = computeFluidVolume();
+
+    m_velocity_x.setEachCell([&](const glm::uvec3 & cell) {
+        return std::sin(0.1f * cell.x);
+    });
+}
+
+void EulerianFluidGrid::inverseUPreset() {
+    m_fluid.setEachCell([](const glm::uvec3 &){ return 1.; });
+    m_density.setEachCell(
+        [&](const glm::uvec3 & cell){
+            return cell.x == 0 || cell.x == m_size.x-1 || cell.y == m_size.y-1 ? 1.f : 0.f;
+        }
+    );
+    m_target_water = computeFluidVolume();
+
+    m_velocity_x.setEachCell([&](const glm::uvec3 & cell) {
+        return std::sin(0.1f * cell.x);
+    });
+}
+
+void EulerianFluidGrid::topHalfCylinderPreset() {
+    constexpr float TILT_FACTOR = 0.25f;
+    constexpr float CYLINDER_RADIUS = 1.f / 6.f;
+    m_fluid.setEachCell(
+        [&](const glm::uvec3 & cell){
+            const float centered_y = (float(cell.y) + 0.5f) / float(m_size.y) - 0.5f;
+            const glm::vec2 centered_xz(
+                (float(cell.x) + 0.5f) / float(m_size.x) - 0.5f - TILT_FACTOR * centered_y,
+                (float(cell.z) + 0.5f) / float(m_size.z) - 0.5f
+            );
+            const float cylinder_radius = glm::length(centered_xz);
+            return cylinder_radius <= CYLINDER_RADIUS ? 0.f : 1.f;
+        }
+    );
+    m_density.setEachCell(
+        [&](const glm::uvec3 & cell){
+            return cell.y >= m_size.y / 2 ? 1.f : 0.f;
         }
     );
     m_target_water = computeFluidVolume();
