@@ -8,7 +8,7 @@ const float FLT_MAX = 3.40282347e38;
 const float PI = 3.14159265359;
 const float AIR_REFRACTIVE_INDEX = 1.00027717;
 const float FLUID_REFRACTIVE_INDEX = 1.3325;
-const float FLUID_DENSITY_TRESHOLD = 0.1;
+const float FLUID_DENSITY_TRESHOLD = 0.9;
 const float NORMAL_DETECTION_OFFSET = 1. / 32.;
 
 const vec3 NON_FLUID_COLOR = vec3(0.298039, 0.686275, 0.313725);
@@ -167,7 +167,7 @@ bool initRayTraversal(vec3 _ray_origin, vec3 _ray_dir, out VoxelTraversalData tr
     vec3 enter_pos_dual = (traversal.origin - grid_pos) * inv_grid_cell_dims + 0.5;
     traversal.current_cell_pos = ivec3(clamp(floor(enter_pos_dual), vec3(0), vec3(grid_size)));
 
-    vec3 next_boundary = vec3(traversal.current_cell_pos) + 0.5 * (1. + sgn_dir);
+    vec3 next_boundary = vec3(traversal.current_cell_pos) + max(vec3(0.), sgn_dir);
     traversal.t_max = (next_boundary - enter_pos_dual) * grid_cell_dims * inv_dir;
     traversal.t_max = mix(traversal.t_max, vec3(FLT_MAX), equal(sgn_dir, vec3(0.)));
     traversal.t_delta = grid_cell_dims * inv_dir * sgn_dir;
@@ -202,7 +202,7 @@ bool stepRayTraversal(inout VoxelTraversalData traversal) {
     traversal.t_out = min(traversal.t_max[axis_out], traversal.t_exit);
     traversal.p_out = traversal.origin + traversal.t_out * traversal.dir;
 
-    return !any(greaterThan(traversal.current_cell_pos, grid_size));
+    return true;
 }
 
 // ================================================================================================
@@ -227,21 +227,24 @@ vec3 sampleEnvironment(vec3 dir) {
     return background_color + sun_color * sun_dot;
 }
 
-bool isCellFluid(ivec3 p) {
-    return texelFetch(grid_fluids, p, 0).r != 0;
+bool isCellFluidRelative(ivec3 p) {
+    return texelFetch(grid_fluids, p, 0).r != 0u;
 }
-bool isDualCellFluid(ivec3 d) {
+bool isDualCellFluid(ivec3 p) {
     for (int i = 0; i < 8; i++) {
         ivec3 offset = ivec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
-        ivec3 c = clamp(d - offset, ivec3(0), ivec3(grid_size) - 1);
-        if (isCellFluid(c))
+        ivec3 c = clamp(p - offset, ivec3(0), ivec3(grid_size) - 1);
+        if (isCellFluidRelative(c))
             return true;
     }
     return false;
 }
+
 float sampleCellDensity(ivec3 p) {
     return texelFetch(grid_densities, p, 0).r;
 }
+
+// TODO: ne pas interpoler avec les voxels solides
 float sampleDensityGridRelative(vec3 p) {
     return texture(grid_densities, p * inv_grid_size).r;
 }
@@ -267,6 +270,9 @@ float TotalDensityRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
     float view_ray_density_in = sampleDensity(traversal.p_in);
     const uint max_steps = grid_size.x + grid_size.y + grid_size.z;
     for (uint step_i = 0u; step_i < max_steps; step_i++) {
+        if (!isDualCellFluid(traversal.current_cell_pos)) {
+            return 1.;
+        }
         float step_len = traversal.t_out - traversal.t_in;
         float view_ray_density_mid = sampleDensity(0.5 * (traversal.p_in + traversal.p_out));
         float view_ray_density_out = sampleDensity(traversal.p_out);
@@ -456,7 +462,7 @@ float TotalDensitySurfaceRayTraversal(vec3 _ray_origin, vec3 _ray_direction) {
         }
     }
 
-    return total_density;
+    return hit_solid ? FLT_MAX : total_density;
 }
 
 #ifdef IS_CACHE_PASS

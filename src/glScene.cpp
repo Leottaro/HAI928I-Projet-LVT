@@ -136,8 +136,8 @@ void GLScene::setGridTextureFilter() {
     m_grid_densities_texture->setWrapMode(QOpenGLTexture::WrapMode::ClampToEdge);
 
     m_grid_fluids_texture->setMinMagFilters(QOpenGLTexture::Filter::Nearest, QOpenGLTexture::Filter::Nearest);
-    m_grid_fluids_texture->setBorderColor(0, 0, 0, 1);
-    m_grid_fluids_texture->setWrapMode(QOpenGLTexture::WrapMode::ClampToEdge);
+    m_grid_fluids_texture->setBorderColor(1, 1, 1, 1);
+    m_grid_fluids_texture->setWrapMode(QOpenGLTexture::WrapMode::ClampToBorder);
 
     m_densities_to_sun_texture->setMinMagFilters(QOpenGLTexture::Filter::Linear, QOpenGLTexture::Filter::Linear);
     m_densities_to_sun_texture->setBorderColor(0, 0, 0, 1);
