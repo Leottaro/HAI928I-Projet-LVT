@@ -5,6 +5,7 @@
 #include <iostream>
 #include <memory>
 #include <qopenglext.h>
+#include <string>
 #include <vector>
 
 #include <QElapsedTimer>
@@ -78,7 +79,9 @@ void GLScene::updateObjects() {
     }
 
     if (m_pressed_keys.contains(Qt::Key::Key_R)) {
+        makeCurrent();
         recompileShaders();
+        doneCurrent();
     }
     if (m_update_loop_enabled) {
         updateGrid(m_use_custom_delta_time ? m_custom_delta_time : real_delta_time);
@@ -194,7 +197,6 @@ void GLScene::passUniforms(QOpenGLExtraFunctions *f, QOpenGLShaderProgram *progr
     f->glBindImageTexture(0, m_output_texture->textureId(), 0, GL_FALSE, m_frame_count % m_temporal_filter_size, GL_WRITE_ONLY, GL_RGBA8);
     f->glUniform1ui(program->uniformLocation("temporal_filter_size"), m_temporal_filter_size);
     f->glUniform1ui(program->uniformLocation("frame_count"), m_frame_count);
-    f->glUniform1ui(program->uniformLocation("display_type"), static_cast<uint>(m_display_type));
     program->setUniformValue("scattering_coefs", m_scattering_coefs);
     program->setUniformValue("sun_pos", m_sun_pos);
 
@@ -230,7 +232,7 @@ void GLScene::paintGL() {
         uploadGridTexture();
     }
 
-    if ((m_display_type == DisplayType::Volumetric || m_display_type == DisplayType::VolumetricSurface) && m_grid_updated && m_do_cache_densities_to_sun) {
+    if (m_grid_updated && m_do_cache_densities_to_sun && (m_display_type == DisplayType::Volumetric || m_display_type == DisplayType::VolumetricSurface)) {
         m_compute_cache_program->bind();
 
         passUniforms(f, m_compute_cache_program.get());
@@ -315,10 +317,14 @@ void GLScene::recompileShaders() {
         std::cerr << "Error GLScene::recompileShaders : couldn't open " << COMPUTE_SHADER_FILE << std::endl;
     } else {
         std::string compute_shader_source = compute_shader_file.readAll().toStdString();
+        
+        const int version_end = std::max(-1, static_cast<int>(compute_shader_source.find('\n', compute_shader_source.find("#version"))));
+        compute_shader_source.insert(version_end + 1, "#define RENDERING_TYPE " + std::to_string(static_cast<uint>(m_display_type)) + '\n');
+        
         size_t compute_hash = shader_hasher(compute_shader_source);
-
         if (m_compute_shader_hash != compute_hash) {
             m_compute_shader_hash = compute_hash;
+
             std::cout << "Compiling m_compute_program..." << std::endl;
             m_compute_program.reset(new QOpenGLShaderProgram());
             if (!m_compute_program->addShaderFromSourceCode(QOpenGLShader::Compute, compute_shader_source.data()) || !m_compute_program->link() || !m_compute_program->bind()) {
@@ -327,17 +333,9 @@ void GLScene::recompileShaders() {
                 std::cout << "m_compute_program compiled !" << std::endl;
                 m_compute_program->release();
             }
-
-            std::cout << "Modifying compute shader file..." << std::endl;
-            const int version_end = compute_shader_source.find('\n', compute_shader_source.find("#version"));
-            if (version_end >= 0) {
-                compute_shader_source.insert(version_end + 1, "#define IS_CACHE_PASS\n");
-            } else {
-                compute_shader_source = "#define IS_CACHE_PASS\n" + compute_shader_source;
-            }
-            std::cout << "compute shader file modified !" << std::endl;
-
+            
             std::cout << "Compiling m_compute_cache_program..." << std::endl;
+            compute_shader_source.insert(version_end + 1, "#define IS_CACHE_PASS\n");
             m_compute_cache_program.reset(new QOpenGLShaderProgram());
             if (!m_compute_cache_program->addShaderFromSourceCode(QOpenGLShader::Compute, compute_shader_source.data()) || !m_compute_cache_program->link() || !m_compute_cache_program->bind()) {
                 std::cerr << "Error GLScene::recompileShaders : could'nt compile or link cache compute shader : \n" << m_compute_cache_program->log().toStdString() << std::endl;
@@ -424,6 +422,9 @@ void GLScene::setTemporalFilterSize(int _size) {
 }
 void GLScene::setDisplayType(DisplayType _type) {
     m_display_type = _type;
+    makeCurrent();
+    recompileShaders();
+    doneCurrent();
     emit displayTypeChanged(m_display_type);
     update();
 }
@@ -440,8 +441,8 @@ void GLScene::setDoCacheDensitiesToSun(bool _enabled) {
 }
 void GLScene::setDensitiesToSunFactor(uint _densities_to_sun_factor) {
     m_densities_to_sun_factor = _densities_to_sun_factor;
-    emit densitiesToSunFactorChanged(m_densities_to_sun_factor);
     recreateGridTexture();
+    emit densitiesToSunFactorChanged(m_densities_to_sun_factor);
     m_grid_updated = true;
     update();
 }
