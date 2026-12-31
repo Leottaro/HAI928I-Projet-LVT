@@ -1,7 +1,8 @@
 #pragma once
 
 #include "Camera.hpp"
-#include "Grid.hpp"
+#include "FluidGrid.hpp"
+#include "ParticleFluidGrid.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -65,9 +66,7 @@ private:
     QVector3D m_sun_pos{0., 1.2, 0.};
 
     Camera m_camera;
-    EulerianFluidGrid m_grid{
-        {32, 32, 32}
-    };
+    std::unique_ptr<FluidGrid> m_grid;
     QOpenGLTexture* m_output_texture;
     QOpenGLTexture* m_grid_densities_texture;
     QOpenGLTexture* m_grid_fluids_texture;
@@ -91,7 +90,7 @@ public:
 
     const Camera& getCamera() const { return m_camera; }
 
-    const EulerianFluidGrid& getGrid() const { return m_grid; }
+    const FluidGrid* getGrid() const { return m_grid.get(); }
     bool getUpdateLoopEnabled() const { return m_update_loop_enabled; }
     bool getUseCustomDeltaTime() const { return m_update_loop_enabled; }
     float getCustomDeltaTime() const { return m_custom_delta_time; }

@@ -1,12 +1,8 @@
 #include "glScene.hpp"
-
-#include "Grid.hpp"
+#include "EulerianFluidGrid.hpp"
 
 #include <iostream>
-#include <memory>
-#include <qopenglext.h>
 #include <string>
-#include <vector>
 
 #include <QElapsedTimer>
 #include <QFile>
@@ -27,6 +23,8 @@ GLScene::GLScene(QWidget *parent) : QOpenGLWidget(parent) {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setUpdateBehavior(QOpenGLWidget::NoPartialUpdate);
+
+    m_grid.reset(new ParticleFluidGrid(glm::uvec3(32, 32, 32)));
 
     m_core = QSurfaceFormat::defaultFormat().profile() == QSurfaceFormat::CoreProfile;
 
@@ -92,7 +90,7 @@ void GLScene::updateObjects() {
 }
 
 void GLScene::updateGrid(float _delta_time) {
-    m_grid.update(_delta_time);
+    m_grid->update(_delta_time);
     m_grid_updated = true;
     update();
 }
@@ -114,7 +112,7 @@ void GLScene::initializeGL() {
     m_grid_fluids_texture = new QOpenGLTexture(QOpenGLTexture::Target3D);
     m_densities_to_sun_texture = new QOpenGLTexture(QOpenGLTexture::Target3D);
 
-    setGridsize(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
+    setGridsize(m_grid->getSize().x, m_grid->getSize().y, m_grid->getSize().z);
     resizeGL(size().width(), size().height());
 }
 
@@ -123,11 +121,11 @@ void GLScene::uploadGridTexture() {
         recreateGridTexture();
     }
 
-    m_grid_densities_texture->setData(QOpenGLTexture::PixelFormat::Red, QOpenGLTexture::PixelType::Float32, m_grid.getDensity().getDataVector().data());
+    m_grid_densities_texture->setData(QOpenGLTexture::PixelFormat::Red, QOpenGLTexture::PixelType::Float32, m_grid->getDensityGrid().getDataVector().data());
 
     QOpenGLPixelTransferOptions options;
     options.setAlignment(1);
-    m_grid_fluids_texture->setData(QOpenGLTexture::Red_Integer, QOpenGLTexture::UInt8, m_grid.getFluid().getDataVector().data(), &options);
+    m_grid_fluids_texture->setData(QOpenGLTexture::Red_Integer, QOpenGLTexture::UInt8, m_grid->getStateGrid().getDataVector().data(), &options);
 }
 
 void GLScene::setGridTextureFilter() {
@@ -154,7 +152,7 @@ void GLScene::recreateGridTexture() {
         m_grid_densities_texture->destroy();
     m_grid_densities_texture->create();
     m_grid_densities_texture->setFormat(QOpenGLTexture::TextureFormat::R32F);
-    m_grid_densities_texture->setSize(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
+    m_grid_densities_texture->setSize(m_grid->getSize().x, m_grid->getSize().y, m_grid->getSize().z);
     m_grid_densities_texture->setMipLevels(1);
     m_grid_densities_texture->allocateStorage();
 
@@ -162,7 +160,7 @@ void GLScene::recreateGridTexture() {
         m_grid_fluids_texture->destroy();
     m_grid_fluids_texture->create();
     m_grid_fluids_texture->setFormat(QOpenGLTexture::TextureFormat::R8U);
-    m_grid_fluids_texture->setSize(m_grid.getSize().x, m_grid.getSize().y, m_grid.getSize().z);
+    m_grid_fluids_texture->setSize(m_grid->getSize().x, m_grid->getSize().y, m_grid->getSize().z);
     m_grid_fluids_texture->setMipLevels(1);
     m_grid_fluids_texture->allocateStorage();
 
@@ -170,7 +168,7 @@ void GLScene::recreateGridTexture() {
         m_densities_to_sun_texture->destroy();
     m_densities_to_sun_texture->create();
     m_densities_to_sun_texture->setFormat(QOpenGLTexture::TextureFormat::R16F);
-    m_densities_to_sun_texture->setSize(m_grid.getSize().x * m_densities_to_sun_factor + 1, m_grid.getSize().y * m_densities_to_sun_factor + 1, m_grid.getSize().z * m_densities_to_sun_factor + 1);
+    m_densities_to_sun_texture->setSize(m_grid->getSize().x * m_densities_to_sun_factor + 1, m_grid->getSize().y * m_densities_to_sun_factor + 1, m_grid->getSize().z * m_densities_to_sun_factor + 1);
     m_densities_to_sun_texture->setMipLevels(1);
     m_densities_to_sun_texture->allocateStorage();
 
@@ -207,19 +205,19 @@ void GLScene::passUniforms(QOpenGLExtraFunctions *f, QOpenGLShaderProgram *progr
 
     m_grid_densities_texture->bind(1);
     m_grid_fluids_texture->bind(2);
-    f->glUniform3ui(program->uniformLocation("grid_size"), m_grid.getSize()[0], m_grid.getSize()[1], m_grid.getSize()[2]);
-    program->setUniformValue("inv_grid_size", glm_to_QVector(1.f / glm::vec3(m_grid.getSize())));
-    program->setUniformValue("grid_pos", glm_to_QVector(m_grid.getWorldPos()));
-    program->setUniformValue("grid_max", glm_to_QVector(m_grid.getWorldPos() + glm::vec3(m_grid.getSize()) * m_grid.getWorldCellSize()));
-    program->setUniformValue("grid_pos_safe", glm_to_QVector(m_grid.getWorldPos() + glm::vec3(1.e-2f)));
-    program->setUniformValue("grid_max_safe", glm_to_QVector(m_grid.getWorldPos() + glm::vec3(m_grid.getSize()) * m_grid.getWorldCellSize() - glm::vec3(1.e-2f)));
-    program->setUniformValue("grid_cell_dims", glm_to_QVector(m_grid.getWorldCellSize()));
-    program->setUniformValue("inv_grid_cell_dims", glm_to_QVector(1.f / m_grid.getWorldCellSize()));
+    f->glUniform3ui(program->uniformLocation("grid_size"), m_grid->getSize()[0], m_grid->getSize()[1], m_grid->getSize()[2]);
+    program->setUniformValue("inv_grid_size", glm_to_QVector(1.f / glm::vec3(m_grid->getSize())));
+    program->setUniformValue("grid_pos", glm_to_QVector(m_grid->getWorldPos()));
+    program->setUniformValue("grid_max", glm_to_QVector(m_grid->getWorldPos() + glm::vec3(m_grid->getSize()) * m_grid->getWorldCellSize()));
+    program->setUniformValue("grid_pos_safe", glm_to_QVector(m_grid->getWorldPos() + glm::vec3(1.e-2f)));
+    program->setUniformValue("grid_max_safe", glm_to_QVector(m_grid->getWorldPos() + glm::vec3(m_grid->getSize()) * m_grid->getWorldCellSize() - glm::vec3(1.e-2f)));
+    program->setUniformValue("grid_cell_dims", glm_to_QVector(m_grid->getWorldCellSize()));
+    program->setUniformValue("inv_grid_cell_dims", glm_to_QVector(1.f / m_grid->getWorldCellSize()));
 
     f->glUniform1ui(program->uniformLocation("do_cache_densities_to_sun"), static_cast<uint>(m_do_cache_densities_to_sun));
     f->glUniform1ui(program->uniformLocation("densities_to_sun_factor"), m_densities_to_sun_factor);
     program->setUniformValue("inv_densities_to_sun_factor", 1.f / static_cast<float>(m_densities_to_sun_factor));
-    program->setUniformValue("inv_densities_to_sun_size", glm_to_QVector(1.f / static_cast<glm::vec3>(m_grid.getSize() * int(m_densities_to_sun_factor) + 1)));
+    program->setUniformValue("inv_densities_to_sun_size", glm_to_QVector(1.f / static_cast<glm::vec3>(m_grid->getSize() * static_cast<uint>(m_densities_to_sun_factor) + 1u)));
 }
 
 void GLScene::paintGL() {
@@ -240,7 +238,7 @@ void GLScene::paintGL() {
         passUniforms(f, m_compute_cache_program.get());
 
         f->glBindImageTexture(3, m_densities_to_sun_texture->textureId(), 0, GL_TRUE, 0, GL_WRITE_ONLY, GL_R16F);
-        f->glDispatchCompute((m_grid.getSize().x * m_densities_to_sun_factor +1 +7) / 8, (m_grid.getSize().y * m_densities_to_sun_factor +1 +7) / 8, (m_grid.getSize().z * m_densities_to_sun_factor +1 +7) / 8);
+        f->glDispatchCompute((m_grid->getSize().x * m_densities_to_sun_factor +1 +7) / 8, (m_grid->getSize().y * m_densities_to_sun_factor +1 +7) / 8, (m_grid->getSize().z * m_densities_to_sun_factor +1 +7) / 8);
         f->glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
         m_compute_cache_program->release();
@@ -539,26 +537,24 @@ void GLScene::setCamElasticity(float _elasticity) {
     update();
 }
 void GLScene::setGridsize(uint x, uint y, uint z) {
-    m_grid = EulerianFluidGrid(x, y, z);
+    m_grid.reset(new EulerianFluidGrid(glm::uvec3(x, y, z)));
     m_grid_updated = true;
 
-    // m_grid.setDensity(1.f);
-    //m_grid.setDensity(0.3f);
-    // m_grid.randomizeDensity();
-    // m_grid.topHalfPreset();
-    // m_grid.inverseUPreset();
-    m_grid.topHalfCylinderPreset();
-    // m_grid.forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = 0.f; });
-    // m_grid.forEachCell([](size_t, const glm::uvec3 &_pos, float &_density) { _density = _pos.x == 0 || _pos.y == 0 || _pos.z == 0; });
-    // m_grid.forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) { _density = static_cast<float>(_pos.y) / (y+1); });
-    // m_grid.forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) {
+    // m_grid->setDensity(1.f);
+    //m_grid->setDensity(0.3f);
+    // m_grid->randomizeDensity();
+    m_grid->presetTopHalf();
+    // m_grid->forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = 0.f; });
+    // m_grid->forEachCell([](size_t, const glm::uvec3 &_pos, float &_density) { _density = _pos.x == 0 || _pos.y == 0 || _pos.z == 0; });
+    // m_grid->forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) { _density = static_cast<float>(_pos.y) / (y+1); });
+    // m_grid->forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) {
     //     float base_density = static_cast<float>(_pos.y+1) / y;
     //     float random_factor = static_cast<float>(rand()) / RAND_MAX;
     //     _density = std::clamp(base_density + 0.25f * (random_factor - 0.5f), 0.f, 1.f);
     //  });
 
     recreateGridTexture();
-    emit gridSizeChanged(m_grid.getSize());
+    emit gridSizeChanged(m_grid->getSize());
 }
 void GLScene::setUpdateLoopEnabled(bool _enabled) {
     m_update_loop_enabled = _enabled;
@@ -595,7 +591,7 @@ void GLScene::sendSignals() const {
     emit camZoomRangeChanged(m_camera.m_zoom_range);
     emit camElasticityChanged(m_camera.m_elasticity);
 
-    emit gridSizeChanged(m_grid.getSize());
+    emit gridSizeChanged(m_grid->getSize());
     emit updateLoopEnabledChanged(m_update_loop_enabled);
     emit useCustomDeltaTimeChanged(m_use_custom_delta_time);
     emit customDeltaTimeChanged(m_custom_delta_time);
