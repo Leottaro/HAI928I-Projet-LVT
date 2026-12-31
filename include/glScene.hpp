@@ -22,9 +22,9 @@
 #include <QWheelEvent>
 #include <QWidget>
 
-enum class DisplayType : uint { AIP, MIP, TotalDensity, Volumetric, __COUNT };
+enum class DisplayType : uint { AIP, MIP, TotalDensity, Volumetric, SurfaceNormal, TotalDensitySurface, VolumetricSurface, __COUNT };
 inline static constexpr uint NB_DISPLAY_TYPE{static_cast<uint>(DisplayType::__COUNT)};
-inline static constexpr std::array<const char*, NB_DISPLAY_TYPE> DISPLAY_TYPES_STR{"AIP", "MIP", "TotalDensity", "Volumetric"};
+inline static constexpr std::array<const char*, NB_DISPLAY_TYPE> DISPLAY_TYPES_STR{"AIP", "MIP", "TotalDensity", "Volumetric", "SurfaceNormal", "TotalDensitySurface", "VolumetricSurface"};
 inline static constexpr const char* displayTypeToString(DisplayType _type) {
     return DISPLAY_TYPES_STR[static_cast<uint>(_type)];
 }
@@ -34,32 +34,33 @@ class GLScene : public QOpenGLWidget,
     Q_OBJECT
 
 private:
-    enum class ComputePass : uint { CacheDensitiesToSun, RenderVolumeWithCached, RenderVolumeWithoutCached };
-
     bool m_core{false};
     QMetaObject::Connection m_cleanup_connection;
 
     bool m_update_loop_enabled{false};
-    bool m_use_custom_delta_time{false};
+    bool m_use_custom_delta_time{true};
     float m_custom_delta_time{1.f / 60.f};
     QTimer m_update_timer;
     QElapsedTimer m_update_clock;
 
-    qint64 m_last_frame_swap_ns;
+    qint64 m_last_frame_swap_ns, m_last_frame_object_swap_ns;
     QElapsedTimer m_frame_clock;
 
     QPointF m_last_mouse_pos;
     bool m_has_last_mouse_pos{false};
     QSet<int> m_pressed_keys;
 
-    std::unique_ptr<QOpenGLShaderProgram> m_compute_program;
-    std::unique_ptr<QOpenGLShaderProgram> m_display_program;
+    std::unique_ptr<QOpenGLShaderProgram> m_compute_cache_program, m_compute_program, m_display_program;
+    size_t m_vertex_shader_hash, m_fragment_shader_hash, m_compute_shader_hash;
     QOpenGLVertexArrayObject m_vao;
 
-    uint m_samples{1u};
+    uint m_temporal_filter_size{4u}; // https://alain.xyz/blog/ray-tracing-filtering
+    uint m_frame_count{0u};
+
     DisplayType m_display_type{DisplayType::Volumetric};
-    bool m_do_cache_distances_to_sun{true};
     bool m_linear_grid_texture_sample{true};
+    bool m_do_cache_densities_to_sun{true};
+    uint m_densities_to_sun_factor{4};
     QVector3D m_scattering_coefs{10., 8., 3.};
     QVector3D m_sun_pos{0., 1.2, 0.};
 
@@ -80,10 +81,11 @@ public:
     QSize minimumSizeHint() const override;
     QSize sizeHint() const override;
 
-    uint getSamples() { return m_samples; }
+    uint getTemporalFilterSize() { return m_temporal_filter_size; }
     DisplayType getDisplayType() { return m_display_type; }
     bool getLinearGridTextureSample() const { return m_linear_grid_texture_sample; }
-    bool getDoCacheDistancesToSun() const { return m_do_cache_distances_to_sun; }
+    bool getDoCacheDensitiesToSun() const { return m_do_cache_densities_to_sun; }
+    uint getDensitiesToSunFactor() const { return m_densities_to_sun_factor; }
     const QVector3D& getSunPos() const { return m_sun_pos; }
     const QVector3D& getScatteringCoefs() const { return m_scattering_coefs; }
 
@@ -116,26 +118,28 @@ private:
     void setGridTextureFilter();
     void recreateGridTexture();
     void recreateOutputTexture(int w, int h);
+    void passUniforms(QOpenGLExtraFunctions* f, QOpenGLShaderProgram* program);
 
 public slots:
     void updateObjects();
     void updateGrid(float _delta_time);
     void updateGrid() { updateGrid(m_custom_delta_time); }
-    bool recompileShaders();
+    void recompileShaders();
     void sendSignals() const;
 
-    void setSamples(int _samples);
+    void setTemporalFilterSize(int _size);
     void setDisplayType(DisplayType _type);
     void setLinearGridTextureSample(bool _enabled);
     bool toggleLinearGridTextureSample() {
         setLinearGridTextureSample(!m_linear_grid_texture_sample);
         return m_linear_grid_texture_sample;
     }
-    void setDoCacheDistancesToSun(bool _enabled);
-    bool toggleDoCacheDistancesToSun() {
-        setDoCacheDistancesToSun(!m_do_cache_distances_to_sun);
-        return m_do_cache_distances_to_sun;
+    void setDoCacheDensitiesToSun(bool _enabled);
+    bool toggleDoCacheDensitiesToSun() {
+        setDoCacheDensitiesToSun(!m_do_cache_densities_to_sun);
+        return m_do_cache_densities_to_sun;
     }
+    void setDensitiesToSunFactor(uint _densities_to_sun_factor);
     void setScatteringCoefs(const QVector3D& _scattering_coefs);
     void setScatteringCoefsAxis(uint8_t axis, double v);
     void setSunPos(const QVector3D& _sun_pos);
@@ -171,9 +175,10 @@ signals:
     void objectUpdatedNs(uint64_t _update_time_ns) const;
     void frameSwappedNs(uint64_t _frame_time_ns) const;
 
-    void samplesChanged(int _samples) const;
+    void temporalFilterSizeChanged(int _size) const;
     void displayTypeChanged(DisplayType _type) const;
-    void doCacheDistancesToSunChanged(bool _enable) const;
+    void doCacheDensitiesToSunChanged(bool _enable) const;
+    void densitiesToSunFactorChanged(uint _densities_to_sun_factor) const;
     void linearGridTextureSampleChanged(bool _do_linear) const;
     void scatteringCoefsChanged(const QVector3D& _scattering_coefs) const;
     void sunPosChanged(const QVector3D& _sun_pos) const;

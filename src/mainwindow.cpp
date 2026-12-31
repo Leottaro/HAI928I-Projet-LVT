@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
-#include <qwidget.h>
 #include <string>
 #include <type_traits>
 
@@ -142,7 +141,7 @@ std::tuple<QWidget*, std::array<QSpinBox*, N>> MainWindow::buildSpinBoxRow(const
 void MainWindow::buildRenderMenu() {
     QMenu* render_menu = menuBar()->addMenu(tr("Rendering"));
 
-    buildSpinBoxRow<1>("Samples per pixel", m_scene, &GLScene::samplesChanged, this, [this](uint, int v) { m_scene->setSamples(v); }, nullptr, render_menu, 1, 16);
+    buildSpinBoxRow<1>("Temporal filter size", m_scene, &GLScene::temporalFilterSizeChanged, this, [this](uint, int v) { m_scene->setTemporalFilterSize(v); }, nullptr, render_menu, 1);
 
     render_menu->addSection(tr("Type"));
 
@@ -165,12 +164,14 @@ void MainWindow::buildRenderMenu() {
     });
     render_menu->addAction(grid_texture_filter);
 
-    QAction* cache_distance_to_sun = new QAction(m_scene->getDoCacheDistancesToSun() ? tr("Disable Cache Distances To Sun") : tr("Enable Cache Distances To Sun"));
-    connect(cache_distance_to_sun, &QAction::triggered, this, [this, cache_distance_to_sun]() {
-        cache_distance_to_sun->setText(m_scene->toggleDoCacheDistancesToSun() ? tr("Disable Cache Distances To Sun") : tr("Enable Cache Distances To Sun"));
+    QAction* cache_densities_to_sun = new QAction(m_scene->getDoCacheDensitiesToSun() ? tr("Disable Cache Densities To Sun") : tr("Enable Cache Densities To Sun"));
+    connect(cache_densities_to_sun, &QAction::triggered, this, [this, cache_densities_to_sun]() {
+        cache_densities_to_sun->setText(m_scene->toggleDoCacheDensitiesToSun() ? tr("Disable Cache Densities To Sun") : tr("Enable Cache Densities To Sun"));
     });
-    render_menu->addAction(cache_distance_to_sun);
+    render_menu->addAction(cache_densities_to_sun);
 
+    buildSpinBoxRow<1>("Sun pos cache size", m_scene, &GLScene::densitiesToSunFactorChanged, this, [this](uint, uint v) { m_scene->setDensitiesToSunFactor(v); }, nullptr, render_menu, 1);
+    
     buildDoubleSpinBoxRow<3>("Fluid Scattering Coefs", m_scene, &GLScene::scatteringCoefsChanged, this, [this](uint i, double v) { m_scene->setScatteringCoefsAxis(i, v); }, nullptr, render_menu);
 
     buildDoubleSpinBoxRow<3>("Sun Pos", m_scene, &GLScene::sunPosChanged, this, [this](uint i, double v) { m_scene->setSunPosAxis(i, v); }, nullptr, render_menu);
@@ -298,7 +299,7 @@ void MainWindow::buildStatusBar() {
 
         if (m_update_log.is_open()) {
             m_update_log << getUpTimeSec() << "," << ms_time << "," //
-                         << m_scene->size().width() << "," << m_scene->size().height() << "," << m_scene->getSamples() << "," << displayTypeToString(m_scene->getDisplayType()) << ","
+                         << m_scene->size().width() << "," << m_scene->size().height() << "," << displayTypeToString(m_scene->getDisplayType()) << ","
                          << m_scene->getGrid().getSize().x << "," << m_scene->getGrid().getSize().y << "," << m_scene->getGrid().getSize().z << std::endl;
         }
     });
@@ -317,7 +318,7 @@ void MainWindow::buildStatusBar() {
 
         if (m_frame_log.is_open()) {
             m_frame_log << getUpTimeSec() << "," << ms_time << "," //
-                        << m_scene->size().width() << "," << m_scene->size().height() << "," << m_scene->getSamples() << "," << displayTypeToString(m_scene->getDisplayType()) << ","
+                        << m_scene->size().width() << "," << m_scene->size().height() << "," << displayTypeToString(m_scene->getDisplayType()) << ","
                         << m_scene->getGrid().getSize().x << "," << m_scene->getGrid().getSize().y << "," << m_scene->getGrid().getSize().z << std::endl;
         }
     });

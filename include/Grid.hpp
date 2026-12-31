@@ -194,6 +194,7 @@ struct SurroundingPressureData {
     float weighted_pressure;
 };
 
+constexpr glm::vec3 GRID_WORLD_SIZE{1.f};
 
 class EulerianFluidGrid {
     glm::uvec3 m_size;  // The size of grid in voxel count
@@ -239,8 +240,8 @@ public:
 
     EulerianFluidGrid(const glm::uvec3& p_size):
         m_size(p_size),
-        m_world_pos({-0.5f, -0.5f, -0.5f}),
-        m_world_cell_size(1.f / p_size.x, 1.f / p_size.y, 1.f / p_size.z),
+        m_world_pos(-GRID_WORLD_SIZE * glm::vec3{0.5}),
+        m_world_cell_size(GRID_WORLD_SIZE / glm::vec3(p_size)),
 
         m_fluid(p_size, 1u),
         m_neighbor_count(p_size, 0),
@@ -398,4 +399,6 @@ public:
     }
 
     void topHalfPreset();
+    void inverseUPreset();
+    void topHalfCylinderPreset();
 };
