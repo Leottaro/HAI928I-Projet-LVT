@@ -11,9 +11,9 @@ out vec4 out_color;
 
 // TODO: https://alain.xyz/blog/ray-tracing-filtering
 void main() {
-  out_color = vec4(0.);
-  for(uint i = 0; i < temporal_filter_size; i++) {
-    out_color += texture(output_texture, vec3(f_uv, i));
-  }
-  out_color /= float(temporal_filter_size);
+    out_color = vec4(0.);
+    for (uint i = 0; i < temporal_filter_size; i++) {
+        out_color += texture(output_texture, vec3(f_uv, i));
+    }
+    out_color /= float(temporal_filter_size);
 }

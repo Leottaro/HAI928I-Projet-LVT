@@ -1,4 +1,5 @@
 #include "mainWindow.hpp"
+
 #include <qsurfaceformat.h>
 
 #include <QApplication>

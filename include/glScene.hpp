@@ -66,7 +66,7 @@ private:
     QVector3D m_sun_pos{0., 1.2, 0.};
 
     Camera m_camera;
-    std::unique_ptr<FluidGrid> m_grid;
+    std::unique_ptr<FluidGrid> m_grid{new ParticleFluidGrid(glm::uvec3(32, 32, 32))};
     QOpenGLTexture* m_output_texture;
     QOpenGLTexture* m_grid_densities_texture;
     QOpenGLTexture* m_grid_fluids_texture;

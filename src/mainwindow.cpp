@@ -171,7 +171,7 @@ void MainWindow::buildRenderMenu() {
     render_menu->addAction(cache_densities_to_sun);
 
     buildSpinBoxRow<1>("Sun pos cache size", m_scene, &GLScene::densitiesToSunFactorChanged, this, [this](uint, uint v) { m_scene->setDensitiesToSunFactor(v); }, nullptr, render_menu, 1);
-    
+
     buildDoubleSpinBoxRow<3>("Fluid Scattering Coefs", m_scene, &GLScene::scatteringCoefsChanged, this, [this](uint i, double v) { m_scene->setScatteringCoefsAxis(i, v); }, nullptr, render_menu);
 
     buildDoubleSpinBoxRow<3>("Sun Pos", m_scene, &GLScene::sunPosChanged, this, [this](uint i, double v) { m_scene->setSunPosAxis(i, v); }, nullptr, render_menu);
@@ -299,8 +299,8 @@ void MainWindow::buildStatusBar() {
 
         if (m_update_log.is_open()) {
             m_update_log << getUpTimeSec() << "," << ms_time << "," //
-                         << m_scene->size().width() << "," << m_scene->size().height() << "," << displayTypeToString(m_scene->getDisplayType()) << ","
-                         << m_scene->getGrid()->getSize().x << "," << m_scene->getGrid()->getSize().y << "," << m_scene->getGrid()->getSize().z << std::endl;
+                         << m_scene->size().width() << "," << m_scene->size().height() << "," << displayTypeToString(m_scene->getDisplayType()) << "," << m_scene->getGrid()->getSize().x << ","
+                         << m_scene->getGrid()->getSize().y << "," << m_scene->getGrid()->getSize().z << std::endl;
         }
     });
 
@@ -318,8 +318,8 @@ void MainWindow::buildStatusBar() {
 
         if (m_frame_log.is_open()) {
             m_frame_log << getUpTimeSec() << "," << ms_time << "," //
-                        << m_scene->size().width() << "," << m_scene->size().height() << "," << displayTypeToString(m_scene->getDisplayType()) << ","
-                        << m_scene->getGrid()->getSize().x << "," << m_scene->getGrid()->getSize().y << "," << m_scene->getGrid()->getSize().z << std::endl;
+                        << m_scene->size().width() << "," << m_scene->size().height() << "," << displayTypeToString(m_scene->getDisplayType()) << "," << m_scene->getGrid()->getSize().x << ","
+                        << m_scene->getGrid()->getSize().y << "," << m_scene->getGrid()->getSize().z << std::endl;
         }
     });
 }

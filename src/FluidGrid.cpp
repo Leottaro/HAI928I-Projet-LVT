@@ -41,7 +41,7 @@ FluidGrid::FluidGrid(const glm::uvec3& p_size):
     bakeNeighborCount();
 
     // Allocate coeffs for A
-    m_pressure.forEachCell([&](size_t i, const glm::uvec3 & cell, float & pressure){
+    m_pressure.forEachCell([&](size_t, const glm::uvec3 & cell, float &){
         size_t cell_index = cell.z * (m_size.y * m_size.x) + cell.y * m_size.x + cell.x;
         
         m_solver_A.insert(cell_index, cell_index);
@@ -223,7 +223,7 @@ void FluidGrid::presetDensityTopHalf() {
 }
 
 void FluidGrid::presetDensityRandom() {
-    m_density.setEachCell([](const glm::uvec3 & cell){
+    m_density.setEachCell([](const glm::uvec3 &){
         return static_cast<float>(rand()) / RAND_MAX;
     });
 }
@@ -316,7 +316,7 @@ void FluidGrid::solvePressure(const float p_delta_time) {
 
     uint n = getCellCount();
 
-    m_pressure.forEachCell([&](size_t i, const glm::uvec3 & cell, float & pressure){
+    m_pressure.forEachCell([&](size_t, const glm::uvec3 & cell, float &){
         float weight_sum = 0.f;
         size_t cell_index = cell.z * (m_size.y * m_size.x) + cell.y * m_size.x + cell.x;
 

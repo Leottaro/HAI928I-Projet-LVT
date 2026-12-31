@@ -23,7 +23,7 @@ void EulerianFluidGrid::afterPreset() {
     });
 
     // There are no air cells in the Eulerian version
-    m_state.forEachCell([&](const glm::uvec3 & cell, uint8_t & state){
+    m_state.forEachCell([&](const glm::uvec3 &, uint8_t & state){
         state = (state == 0u) ? 0u : 1u;
     });
 }

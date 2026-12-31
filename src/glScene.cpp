@@ -1,4 +1,5 @@
 #include "glScene.hpp"
+
 #include "EulerianFluidGrid.hpp"
 
 #include <iostream>
@@ -23,8 +24,6 @@ GLScene::GLScene(QWidget *parent) : QOpenGLWidget(parent) {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setUpdateBehavior(QOpenGLWidget::NoPartialUpdate);
-
-    m_grid.reset(new ParticleFluidGrid(glm::uvec3(32, 32, 32)));
 
     m_core = QSurfaceFormat::defaultFormat().profile() == QSurfaceFormat::CoreProfile;
 
@@ -227,7 +226,7 @@ void GLScene::paintGL() {
     if (!m_display_program->isLinked() || !m_compute_cache_program->isLinked() || !m_compute_program->isLinked()) {
         return;
     }
-    
+
     if (m_grid_updated) {
         uploadGridTexture();
     }
@@ -238,7 +237,9 @@ void GLScene::paintGL() {
         passUniforms(f, m_compute_cache_program.get());
 
         f->glBindImageTexture(3, m_densities_to_sun_texture->textureId(), 0, GL_TRUE, 0, GL_WRITE_ONLY, GL_R16F);
-        f->glDispatchCompute((m_grid->getSize().x * m_densities_to_sun_factor +1 +7) / 8, (m_grid->getSize().y * m_densities_to_sun_factor +1 +7) / 8, (m_grid->getSize().z * m_densities_to_sun_factor +1 +7) / 8);
+        f->glDispatchCompute((m_grid->getSize().x * m_densities_to_sun_factor + 1 + 7) / 8,
+                             (m_grid->getSize().y * m_densities_to_sun_factor + 1 + 7) / 8,
+                             (m_grid->getSize().z * m_densities_to_sun_factor + 1 + 7) / 8);
         f->glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
         m_compute_cache_program->release();
@@ -317,10 +318,10 @@ void GLScene::recompileShaders() {
         std::cerr << "Error GLScene::recompileShaders : couldn't open " << COMPUTE_SHADER_FILE << std::endl;
     } else {
         std::string compute_shader_source = compute_shader_file.readAll().toStdString();
-        
+
         const int version_end = std::max(-1, static_cast<int>(compute_shader_source.find('\n', compute_shader_source.find("#version"))));
         compute_shader_source.insert(version_end + 1, "#define RENDERING_TYPE " + std::to_string(static_cast<uint>(m_display_type)) + '\n');
-        
+
         size_t compute_hash = shader_hasher(compute_shader_source);
         if (m_compute_shader_hash != compute_hash) {
             m_compute_shader_hash = compute_hash;
@@ -333,7 +334,7 @@ void GLScene::recompileShaders() {
                 std::cout << "m_compute_program compiled !" << std::endl;
                 m_compute_program->release();
             }
-            
+
             std::cout << "Compiling m_compute_cache_program..." << std::endl;
             compute_shader_source.insert(version_end + 1, "#define IS_CACHE_PASS\n");
             m_compute_cache_program.reset(new QOpenGLShaderProgram());
@@ -543,7 +544,9 @@ void GLScene::setGridsize(uint x, uint y, uint z) {
     // m_grid->setDensity(1.f);
     //m_grid->setDensity(0.3f);
     // m_grid->randomizeDensity();
-    m_grid->presetTopHalf();
+    // m_grid->presetTopHalf();
+    // m_grid->presetDensityRandom();
+    m_grid->presetSphere();
     // m_grid->forEachCell([](size_t, const glm::uvec3 &, float &_density) { _density = 0.f; });
     // m_grid->forEachCell([](size_t, const glm::uvec3 &_pos, float &_density) { _density = _pos.x == 0 || _pos.y == 0 || _pos.z == 0; });
     // m_grid->forEachCell([y](size_t, const glm::uvec3 &_pos, float &_density) { _density = static_cast<float>(_pos.y) / (y+1); });
