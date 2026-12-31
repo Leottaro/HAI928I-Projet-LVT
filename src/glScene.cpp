@@ -211,6 +211,8 @@ void GLScene::passUniforms(QOpenGLExtraFunctions *f, QOpenGLShaderProgram *progr
     program->setUniformValue("inv_grid_size", glm_to_QVector(1.f / glm::vec3(m_grid.getSize())));
     program->setUniformValue("grid_pos", glm_to_QVector(m_grid.getWorldPos()));
     program->setUniformValue("grid_max", glm_to_QVector(m_grid.getWorldPos() + glm::vec3(m_grid.getSize()) * m_grid.getWorldCellSize()));
+    program->setUniformValue("grid_pos_safe", glm_to_QVector(m_grid.getWorldPos() + glm::vec3(1.e-2f)));
+    program->setUniformValue("grid_max_safe", glm_to_QVector(m_grid.getWorldPos() + glm::vec3(m_grid.getSize()) * m_grid.getWorldCellSize() - glm::vec3(1.e-2f)));
     program->setUniformValue("grid_cell_dims", glm_to_QVector(m_grid.getWorldCellSize()));
     program->setUniformValue("inv_grid_cell_dims", glm_to_QVector(1.f / m_grid.getWorldCellSize()));
 
